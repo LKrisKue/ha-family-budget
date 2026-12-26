@@ -1,0 +1,311 @@
+"""Reads a backup of the web app "Haushaltsrechnung" (or of this integration).
+
+The whole file is checked before anything is stored: a file is taken over completely or not at all.
+Backups with the web app's former German keys are understood as well.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date, datetime
+import math
+from typing import Any
+
+type Row = dict[str, Any]
+
+FORMAT = 2
+MODES = ("accrual", "cash")
+KINDS = ("own", "shared")
+PARTS = ("base_load", "consumption")
+MAX_AMOUNT = 99_999_999.99
+MAX_ROWS = 100_000
+
+# Collection → name shown in messages
+COLLECTIONS = {
+    "people": "Personen",
+    "expense_categories": "Kategorien",
+    "income_categories": "Einnahmen-Kategorien",
+    "monthly_expenses": "Monatliche Ausgaben",
+    "periodic_expenses": "Periodische Ausgaben",
+    "variable_expenses": "Variable Ausgaben",
+    "income": "Einnahmen",
+    "monthly_settlements": "Monatsabschlüsse",
+}
+
+_LEGACY_TABLES = {
+    "personen": "people",
+    "ausgaben_kategorien": "expense_categories",
+    "einnahmen_kategorien": "income_categories",
+    "monatliche_ausgaben": "monthly_expenses",
+    "periodische_ausgaben": "periodic_expenses",
+    "variable_ausgaben": "variable_expenses",
+    "einnahmen": "income",
+    "monatsabschluss": "monthly_settlements",
+    "haushalt": "household",
+}
+_LEGACY_COLUMNS = {
+    "kategorie_id": "category_id",
+    "bezeichnung": "description",
+    "typ": "kind",
+    "betrag": "amount",
+    "gueltig_ab": "valid_from",
+    "gueltig_bis": "valid_until",
+    "kuendigungsfrist_tage": "notice_period_days",
+    "verlaengerung": "renewal_date",
+    "intervall_monate": "interval_months",
+    "faellig": "due_date",
+    "erstellt_am": "created_at",
+    "datum": "date",
+    "notiz": "note",
+    "wo": "place",
+    "monat": "month",
+    "farbe": "color",
+    "ist_sparen": "is_savings",
+    "modus": "mode",
+    "variable_aktiv": "variable_enabled",
+    "zahler_id": "payer_id",
+    "empfaenger_id": "recipient_id",
+    "erledigt_am": "settled_at",
+    "teil": "part",
+}
+_VALUES = {
+    "kind": {
+        "gemeinsame": "shared",
+        "gemeinsam": "shared",
+        "eigene": "own",
+        "eigen": "own",
+    },
+    "mode": {"rueckstellung": "accrual", "kasse": "cash"},
+    "part": {"grundlast": "base_load", "verbrauch": "consumption"},
+}
+
+
+class BackupError(Exception):
+    """The file cannot be taken over; the message is shown to the user."""
+
+
+# ─── Fields ────────────────────────────────────────────────────────────────
+
+
+def _text(value: Any, max_len: int = 200) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Text fehlt")
+    if len(value.strip()) > max_len:
+        raise ValueError("Text ist zu lang")
+    return value.strip()
+
+
+def _optional_text(value: Any) -> str | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    return _text(value, 2000)
+
+
+def _number(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ValueError("Betrag fehlt")
+    try:
+        number = float(value)
+    except ValueError as err:
+        raise ValueError("Betrag ist keine Zahl") from err
+    if not math.isfinite(number) or not 0 <= number <= MAX_AMOUNT:
+        raise ValueError("Betrag liegt außerhalb des erlaubten Bereichs")
+    return round(number, 2)
+
+
+def _integer(low: int, high: int) -> Callable[[Any], int]:
+    def read(value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+            raise ValueError(f"Zahl zwischen {low} und {high} erwartet")
+        return value
+
+    return read
+
+
+def _day(value: Any) -> str:
+    try:
+        return date.fromisoformat(value[:10]).isoformat()
+    except (TypeError, ValueError) as err:
+        raise ValueError("Datum fehlt oder ist ungültig") from err
+
+
+def _month(value: Any) -> str:
+    """Months are stored as the first day, like in the web app."""
+    return f"{_day(value)[:7]}-01"
+
+
+def _moment(value: Any) -> str | None:
+    if value is None:
+        return None
+    try:
+        return datetime.fromisoformat(value).isoformat()
+    except (TypeError, ValueError) as err:
+        raise ValueError("Zeitpunkt ist ungültig") from err
+
+
+def _flag(value: Any) -> bool:
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ValueError("Ja/Nein-Wert erwartet")
+    return value
+
+
+def _choice(options: tuple[str, ...]) -> Callable[[Any], str]:
+    def read(value: Any) -> str:
+        if value not in options:
+            raise ValueError(f"unbekannter Wert „{value}“")
+        return value
+
+    return read
+
+
+def _optional(read: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    return lambda value: None if value is None or value == "" else read(value)
+
+
+_CONTRACT = {
+    "category_id": _text,
+    "person_id": _text,
+    "description": _text,
+    "kind": _choice(KINDS),
+    "amount": _number,
+    "valid_from": _optional(_day),
+    "valid_until": _optional(_day),
+    "notice_period_days": _optional(_integer(0, 730)),
+    "renewal_date": _optional(_day),
+    "created_at": _moment,
+}
+_FIELDS: dict[str, dict[str, Callable[[Any], Any]]] = {
+    "people": {"name": _text, "color": lambda v: 0 if v is None else _integer(0, 100)(v)},
+    "expense_categories": {"name": _text, "is_savings": _flag},
+    "income_categories": {"name": _text},
+    "monthly_expenses": _CONTRACT,
+    "periodic_expenses": {**_CONTRACT, "interval_months": _integer(1, 60), "due_date": _day},
+    "variable_expenses": {
+        "category_id": _text,
+        "person_id": _text,
+        "kind": _choice(KINDS),
+        "amount": _number,
+        "date": _day,
+        "note": _optional_text,
+        "place": _optional_text,
+        "created_at": _moment,
+    },
+    "income": {"person_id": _text, "category_id": _text, "month": _month, "amount": _number},
+    "monthly_settlements": {
+        "month": _month,
+        "amount": lambda v: 0.0 if v is None else _number(v),
+        "payer_id": _optional(_text),
+        "recipient_id": _optional(_text),
+        "note": _optional_text,
+        "settled_at": _moment,
+        "part": lambda v: "base_load" if v is None else _choice(PARTS)(v),
+    },
+}
+# What may exist only once per collection (besides the id)
+_UNIQUE = {
+    "people": ("name",),
+    "expense_categories": ("name",),
+    "income_categories": ("name",),
+    "income": ("person_id", "category_id", "month"),
+    "monthly_settlements": ("month", "part"),
+}
+
+
+# ─── File ──────────────────────────────────────────────────────────────────
+
+
+def _modernize(row: Any) -> Row:
+    if not isinstance(row, dict):
+        raise BackupError("Die Datei enthält einen Eintrag mit unbekanntem Aufbau.")
+    result: Row = {}
+    for key, value in row.items():
+        name = _LEGACY_COLUMNS.get(key, key)
+        if isinstance(value, str) and name in _VALUES:
+            value = _VALUES[name].get(value.lower(), value)
+        result[name] = value
+    return result
+
+
+def _read_rows(collection: str, rows: Any) -> dict[str, Row]:
+    label = COLLECTIONS[collection]
+    if not isinstance(rows, list):
+        raise BackupError(f"{label}: Liste erwartet.")
+    result: dict[str, Row] = {}
+    seen: set[tuple[Any, ...]] = set()
+    for number, raw in enumerate(rows, 1):
+        source = _modernize(raw)
+        field = "id"
+        try:
+            row: Row = {"id": _text(source.get("id"), 64)}
+            for field, read in _FIELDS[collection].items():
+                row[field] = read(source.get(field))
+        except ValueError as err:
+            raise BackupError(f"{label}, Eintrag {number}, Feld „{field}“: {err}.") from err
+        if row.get("valid_from") and row.get("valid_until") and row["valid_until"] < row["valid_from"]:
+            raise BackupError(f"{label}, Eintrag {number}: Das Ende liegt vor dem Beginn.")
+        if row["id"] in result:
+            raise BackupError(f"{label}, Eintrag {number}: Die Kennung kommt doppelt vor.")
+        if unique := _UNIQUE.get(collection):
+            key = tuple(row[f] for f in unique)
+            if key in seen:
+                raise BackupError(f"{label}, Eintrag {number}: Den Eintrag gibt es doppelt.")
+            seen.add(key)
+        result[row["id"]] = row
+    return result
+
+
+def read_backup(raw: Any) -> tuple[Row, dict[str, dict[str, Row]]]:
+    """Returns the household's settings and all collections, or raises BackupError."""
+    if not isinstance(raw, dict):
+        raise BackupError("Die Datei ist keine Sicherung der Haushaltsrechnung.")
+    file = {_LEGACY_TABLES.get(key, key): value for key, value in raw.items()}
+    if not isinstance(file.get("people"), list) or not isinstance(file.get("expense_categories"), list):
+        raise BackupError("Die Datei ist keine Sicherung der Haushaltsrechnung.")
+    if not file["people"]:
+        raise BackupError("Die Sicherung enthält keine Personen.")
+    if sum(len(file[c]) for c in COLLECTIONS if isinstance(file.get(c), list)) > MAX_ROWS:
+        raise BackupError("Die Sicherung ist zu groß.")
+
+    data = {c: _read_rows(c, file.get(c) or []) for c in COLLECTIONS}
+
+    # Every reference must lead somewhere, otherwise amounts would silently drop out of the sums
+    for collection in ("monthly_expenses", "periodic_expenses", "variable_expenses", "income"):
+        categories = data["income_categories" if collection == "income" else "expense_categories"]
+        for number, row in enumerate(data[collection].values(), 1):
+            if row["person_id"] not in data["people"]:
+                raise BackupError(f"{COLLECTIONS[collection]}, Eintrag {number}: Die Person fehlt in der Datei.")
+            if row["category_id"] not in categories:
+                raise BackupError(f"{COLLECTIONS[collection]}, Eintrag {number}: Die Kategorie fehlt in der Datei.")
+    # A settlement survives the deletion of a person, like in the web app
+    for row in data["monthly_settlements"].values():
+        for field in ("payer_id", "recipient_id"):
+            if row[field] not in data["people"]:
+                row[field] = None
+
+    source = _modernize(file.get("household") or {})
+    try:
+        household: Row = {
+            "name": _optional(_text)(source.get("name")),
+            "mode": _choice(MODES)(source.get("mode") or "accrual"),
+            # Older files do not say: bookings in the file mean the feature was in use
+            "variable_enabled": (
+                _flag(source["variable_enabled"]) if "variable_enabled" in source else bool(data["variable_expenses"])
+            ),
+        }
+    except ValueError as err:
+        raise BackupError(f"Haushalt: {err}.") from err
+    return household, data
+
+
+def summarize(data: dict[str, dict[str, Row]]) -> Row:
+    """Counts and period – shown before the import is confirmed."""
+    months = [r["month"][:7] for r in data["income"].values()]
+    months += [r["date"][:7] for r in data["variable_expenses"].values()]
+    return {
+        "counts": {collection: len(rows) for collection, rows in data.items()},
+        "people": [p["name"] for p in data["people"].values()],
+        "first_month": min(months, default=None),
+        "last_month": max(months, default=None),
+    }

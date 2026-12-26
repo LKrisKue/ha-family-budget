@@ -1,0 +1,40 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Familienbudget einrichten",
+        "description": "Personen, Kategorien und eine vorhandene Sicherung richtest du danach in der Seitenleiste unter „Budget“ ein.",
+        "data": {
+          "name": "Name des Haushalts",
+          "users": "Wer darf das Budget sehen?"
+        },
+        "data_description": {
+          "users": "Alle anderen haben keinen Zugriff, auch Administratoren nicht. Bitte auch das eigene Konto auswählen."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Bitte einen Namen mit höchstens 80 Zeichen eingeben.",
+      "no_users": "Bitte mindestens eine Person auswählen."
+    },
+    "abort": {
+      "single_instance_allowed": "Das Familienbudget ist schon eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Zugriff auf das Budget",
+        "data": {
+          "users": "Wer darf das Budget sehen?"
+        },
+        "data_description": {
+          "users": "Alle anderen haben keinen Zugriff, auch Administratoren nicht. Bitte auch das eigene Konto auswählen."
+        }
+      }
+    },
+    "error": {
+      "no_users": "Bitte mindestens eine Person auswählen."
+    }
+  }
+}

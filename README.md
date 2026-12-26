@@ -1,0 +1,65 @@
+# Familienbudget für Home Assistant
+
+Gemeinsame Haushaltskosten **fair nach Einkommen** teilen – lokal in Home Assistant, mit eigenem Menüpunkt
+**„Budget“** in der Seitenleiste. Nachfolger der Web-App Haushaltsrechnung, gebaut wie der Familienplaner und die Heizung.
+
+## Stand
+
+| Bereich | Stand |
+|---|---|
+| Zugriff nur für ausgewählte Benutzer | fertig |
+| Sicherung der Haushaltsrechnung übernehmen, Daten als JSON speichern | fertig |
+| Übersicht: Ausgleich, Fristen, Fälligkeiten, Einnahmen und Ausgaben je Person | fertig (nur Anzeige) |
+| Verträge, Buchungen, Einnahmen erfassen, Ausgleich als erledigt vermerken | geplant |
+| Analysen, Kategorien und Personen verwalten, CSV | geplant |
+| Dashboard-Karte zum schnellen Buchen, Hinweise auf Kündigungsfristen | geplant |
+
+Bis das Erfassen da ist, bleibt die Haushaltsrechnung die führende App. Die Sicherung lässt sich beliebig oft neu übernehmen.
+
+## Installation
+
+1. **Einstellungen → Marketplace** → ⋮ → **Eigene Repositories** →
+   `https://github.com/LKrisKue/ha-family-budget` eintragen, Typ **Integration** → herunterladen.
+2. Home Assistant **neu starten**.
+3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Familienbudget**: Namen eingeben und
+   auswählen, **wer das Budget sehen darf** (auch das eigene Konto).
+4. In der Seitenleiste **Budget** öffnen und die Sicherung übernehmen oder neu beginnen.
+
+## Wer darf was
+
+- Nur ausgewählte Benutzer bekommen Daten. Das prüft Home Assistant bei jeder Anfrage, auch beim Lesen.
+  **Administratoren sind nicht automatisch dabei.** Ein Entzug wirkt sofort, auch in offenen Fenstern.
+- Ändern lässt sich die Auswahl unter **Einstellungen → Geräte & Dienste → Familienbudget → Konfigurieren**.
+- Der Menüpunkt ist für alle sichtbar, zeigt anderen aber nur „Kein Zugriff“. Auf dem Wandtablet lässt er sich
+  im Profil des Benutzers aus der Seitenleiste ausblenden.
+- **Grenzen:** Administratoren können sich selbst freischalten. Wer an die Dateien oder an unverschlüsselte
+  Sicherungen von Home Assistant kommt, kann die Daten lesen.
+- Es gibt keine Entitäten mit Beträgen, denn die wären für alle Benutzer von Home Assistant sichtbar.
+
+## So wird gerechnet
+
+- Gemeinsame Ausgaben werden nach dem Anteil am Einkommen verteilt. Der Unterschied zwischen Gezahltem und
+  Soll-Anteil ist der Ausgleich, bei mehr als zwei Personen mit allen nötigen Überweisungen.
+- Fixe und periodische Kosten werden getrennt von den variablen Ausgaben abgerechnet.
+- Periodische Ausgaben: anteilig jeden Monat (`accrual`) oder voll im Fälligkeitsmonat (`cash`).
+- Fälligkeiten am Monatsende bleiben am Monatsende: Aus dem 31.08. wird halbjährlich der 28.02.
+- Kategorien für Rücklagen und Sparen zählen nicht zu den gemeinsamen Kosten.
+
+## Daten
+
+Alles liegt in `.storage/family_budget.<id>` und ist damit in jeder Home-Assistant-Sicherung enthalten. Die
+Diagnose enthält nur Anzahlen. Wird die Integration gelöscht, werden die Daten mit gelöscht.
+
+Übernommen wird eine Sicherung ganz oder gar nicht: Home Assistant prüft zuerst jeden Eintrag. Auch ältere
+Sicherungen mit deutschen Schlüsseln werden gelesen.
+
+## Entwicklung
+
+- `custom_components/family_budget` – Integration (Python): `store.py` ist die einzige Stelle, die schreibt;
+  `websocket.py` prüft den Zugriff; `logic/backup.py` liest und prüft Sicherungen, ohne Home Assistant.
+- `frontend` – Panel in **Lit + TypeScript**, Rechenlogik in `src/lib/calculations.ts`. `npm run check` =
+  Typprüfung, Tests, Build nach `custom_components/family_budget/frontend/` (gehört ins Repository).
+- `node preview/build.mjs`, dann `preview/dist` über einen kleinen Webserver öffnen: Panel mit erfundenen Daten
+  (`?fresh`, `?denied`, `?three`, `?dark`, `?en`).
+- Tests: `python -m pytest` und `npm test` in `frontend`.
+- Version in `manifest.json` und `const.py` erhöhen; die Pipeline legt das Release automatisch an.

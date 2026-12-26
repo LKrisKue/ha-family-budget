@@ -1,0 +1,40 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up the family budget",
+        "description": "People, categories and an existing backup are set up in the sidebar under “Budget” afterwards.",
+        "data": {
+          "name": "Name of the household",
+          "users": "Who may see the budget?"
+        },
+        "data_description": {
+          "users": "Everyone else gets no access, administrators included. Please choose your own account too."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Please enter a name with at most 80 characters.",
+      "no_users": "Please choose at least one person."
+    },
+    "abort": {
+      "single_instance_allowed": "The family budget is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Access to the budget",
+        "data": {
+          "users": "Who may see the budget?"
+        },
+        "data_description": {
+          "users": "Everyone else gets no access, administrators included. Please choose your own account too."
+        }
+      }
+    },
+    "error": {
+      "no_users": "Please choose at least one person."
+    }
+  }
+}
