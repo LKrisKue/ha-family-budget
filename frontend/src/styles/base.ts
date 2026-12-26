@@ -54,9 +54,15 @@ export const base = css`
     background: var(--surface);
     cursor: pointer;
   }
-  .field { display: flex; flex-direction: column; gap: var(--sp-1); font-weight: 600; }
+  .field { display: flex; flex-direction: column; min-width: 0; gap: var(--sp-1); font-weight: 600; }
   .input {
+    /* Safari's own date and select fields ignore our width and height, so all fields are drawn by us */
+    -webkit-appearance: none;
+    appearance: none;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
     min-height: var(--target);
     padding: 0 var(--sp-4);
     border: 1px solid var(--border-strong);
@@ -67,10 +73,16 @@ export const base = css`
     font-weight: 400;
   }
   button:focus-visible, .input:focus-visible, .file:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--sp-4); }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: var(--sp-4); }
   .fields > .wide { grid-column: 1 / -1; }
   .input--amount { text-align: right; font-variant-numeric: tabular-nums; }
-  select.input { appearance: auto; }
+  select.input {
+    padding-right: 40px;
+    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23808080' d='M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z'/%3E%3C/svg%3E") no-repeat right 10px center / 22px;
+    text-overflow: ellipsis;
+  }
+  input.input[type="date"] { height: var(--target); }
+  .input::-webkit-date-and-time-value { margin: 0; text-align: left; }
   .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
   .chip {
     min-height: 40px;

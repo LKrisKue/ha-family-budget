@@ -25,7 +25,7 @@ export class StatsView extends ViewElement {
     css`
       :host { display: block; container-type: inline-size; }
       .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: var(--sp-3); }
-      .filters .input { padding: 0 var(--sp-2); }
+      .filters .input { padding-left: var(--sp-2); padding-right: 30px; background-position: right 6px center; }
       .grid { display: grid; gap: var(--sp-4); align-items: start; }
       @container (min-width: 860px) { .grid { grid-template-columns: 1fr 1fr; } }
       .legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
