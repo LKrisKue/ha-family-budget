@@ -1,5 +1,5 @@
-import { css, html, nothing } from "lit";
-import { state } from "lit/decorators.js";
+import { css, html, nothing, type PropertyValues } from "lit";
+import { property, state } from "lit/decorators.js";
 import { byNewest, groupByDay } from "../lib/bookings.ts";
 import { cancellationDeadline, nextDueDate, status } from "../lib/calculations.ts";
 import { lastDayOf, toDate } from "../lib/dates.ts";
@@ -10,6 +10,7 @@ import type { Contract, Kind, PeriodicExpense, VariableExpense } from "../shared
 import { base } from "../styles/base.ts";
 import { intervalKey, type ContractType } from "./contract-form.ts";
 import type { BudgetSheet } from "./sheet.ts";
+import type { ShowCategory } from "./stats-view.ts";
 import { ViewElement } from "./view-element.ts";
 
 type Segment = ContractType | "variable_expenses";
@@ -30,6 +31,8 @@ const isPeriodic = (r: Contract): r is PeriodicExpense => "interval_months" in r
 const perMonth = (r: Contract): number => (isPeriodic(r) ? r.amount / r.interval_months : r.amount);
 
 export class ExpensesView extends ViewElement {
+  /** Coming from the statistics: start with the entries of this category */
+  @property({ attribute: false }) preset?: ShowCategory;
   @state() private segment: Segment = "monthly_expenses";
   @state() private filter = NO_FILTER;
   @state() private sort: keyof typeof SORTS = "description";
@@ -71,6 +74,12 @@ export class ExpensesView extends ViewElement {
       .choice + .choice { padding-top: var(--sp-4); border-top: 1px solid var(--border); }
     `,
   ];
+
+  protected willUpdate(changed: PropertyValues<this>): void {
+    if (!changed.has("preset") || !this.preset) return;
+    this.segment = this.preset.segment;
+    this.filter = { ...NO_FILTER, category: this.preset.category };
+  }
 
   // ─── Names and filters ───────────────────────────────────────────────────
 

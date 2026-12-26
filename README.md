@@ -13,7 +13,8 @@ Gemeinsame Haushaltskosten **fair nach Einkommen** teilen – lokal in Home Assi
 | Ausgaben: monatliche und periodische Verträge, beenden oder löschen, suchen und filtern | fertig |
 | Variable Ausgaben: Schnellerfassung über „+“ mit häufigen Kategorien und Orten | fertig |
 | Einnahmen: je Monat und Person, auf Folgemonate übertragen, Vorjahr übernehmen | fertig |
-| Analysen, Kategorien und Personen verwalten, CSV | geplant |
+| Analysen: Ausgaben nach Kategorie, Person und Ort, Vergleich mit den Vormonaten, Jahresverlauf | fertig |
+| Einstellungen: Haushalt, Rechenweise, Personen, Kategorien, CSV-Export | fertig |
 | Dashboard-Karte zum schnellen Buchen, Hinweise auf Kündigungsfristen | geplant |
 
 Eine Sicherung ersetzt beim Übernehmen alles, was hier erfasst wurde. Beide Apps also nicht parallel führen.
@@ -47,6 +48,17 @@ Eine Sicherung ersetzt beim Übernehmen alles, was hier erfasst wurde. Beide App
 - Fälligkeiten am Monatsende bleiben am Monatsende: Aus dem 31.08. wird halbjährlich der 28.02.
 - Kategorien für Rücklagen und Sparen zählen nicht zu den gemeinsamen Kosten.
 
+## Analysen
+
+- Ausgaben je Kategorie und Ort sind nach Person aufgeteilt; antippen zeigt die genauen Beträge und führt zu den
+  Einträgen. Periodische Ausgaben zählen hier immer mit ihrem Monatsanteil, damit sich Monate vergleichen lassen.
+- Der Jahresverlauf folgt der eingestellten Rechenweise. Der Monat unter dem Finger steht ausgeschrieben darunter.
+
+## Personen und Kategorien löschen
+
+Ausgaben gehen dabei nie verloren: Die einer Kategorie ziehen in eine andere um, eine Person mit Ausgaben lässt sich
+nicht löschen. Einnahmen einer gelöschten Person oder Einnahmen-Kategorie werden nach Rückfrage mit gelöscht.
+
 ## Daten
 
 Alles liegt in `.storage/family_budget.<id>` und ist damit in jeder Home-Assistant-Sicherung enthalten. Die
@@ -64,6 +76,6 @@ Sicherungen mit deutschen Schlüsseln werden gelesen.
 - `frontend` – Panel in **Lit + TypeScript**, Rechenlogik in `src/lib/calculations.ts`. `npm run check` =
   Typprüfung, Tests, Build nach `custom_components/family_budget/frontend/` (gehört ins Repository).
 - `node preview/build.mjs`, dann `preview/dist` über einen kleinen Webserver öffnen: Panel mit erfundenen Daten
-  (`?fresh`, `?denied`, `?three`, `?dark`, `?en`).
+  (`?fresh`, `?denied`, `?three`, `?year`, `?dark`, `?en`).
 - Tests: `python -m pytest` und `npm test` in `frontend`.
 - Version in `manifest.json` und `const.py` erhöhen; die Pipeline legt das Release automatisch an.

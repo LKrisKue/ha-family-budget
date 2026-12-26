@@ -16,8 +16,8 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN, MAX_NAME, MAX_PEOPLE
-from .logic.backup import PARTS, BackupError
-from .store import EDITABLE, BudgetError, BudgetStore
+from .logic.backup import MODES, PARTS, BackupError
+from .store import EDITABLE, MASTER, BudgetError, BudgetStore
 
 type Connection = websocket_api.ActiveConnection
 type Handler = Callable[[Connection, dict[str, Any], BudgetStore], Awaitable[Any]]
@@ -74,6 +74,9 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_income,
         ws_settle,
         ws_unsettle,
+        ws_household,
+        ws_master_save,
+        ws_master_delete,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -100,7 +103,7 @@ def ws_subscribe(hass: HomeAssistant, connection: Connection, msg: dict[str, Any
             send({"type": "denied"})
         elif event["type"] == "snapshot":
             send({"type": "snapshot", "data": store.snapshot()})
-        elif event["type"] in ("change", "closed"):
+        elif event["type"] in ("change", "household", "closed"):
             send(event)
 
     connection.subscriptions[msg["id"]] = store.async_listen(forward)
@@ -205,3 +208,52 @@ async def ws_settle(connection: Connection, msg: dict[str, Any], store: BudgetSt
 @with_store
 async def ws_unsettle(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
     store.async_unsettle(msg["month"], msg["part"])
+
+
+# ─── People, categories, household ─────────────────────────────────────────
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/household",
+        vol.Optional("name"): NAME,
+        vol.Optional("mode"): vol.In(MODES),
+        vol.Optional("variable_enabled"): bool,
+    }
+)
+@websocket_api.async_response
+@with_store
+async def ws_household(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
+    store.async_set_household({key: msg[key] for key in ("name", "mode", "variable_enabled") if key in msg})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/master/save",
+        vol.Required("collection"): vol.In(MASTER),
+        vol.Required("item"): {
+            vol.Optional("id"): ID,
+            vol.Optional("name"): NAME,
+            vol.Optional("is_savings"): bool,
+        },
+    }
+)
+@websocket_api.async_response
+@with_store
+async def ws_master_save(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> dict[str, Any]:
+    return store.async_save_master(msg["collection"], msg["item"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/master/delete",
+        vol.Required("collection"): vol.In(MASTER),
+        vol.Required("item_id"): ID,
+        vol.Optional("target_id", default=None): vol.Any(None, ID),
+        vol.Optional("discard_income", default=False): bool,
+    }
+)
+@websocket_api.async_response
+@with_store
+async def ws_master_delete(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
+    store.async_delete_master(msg["collection"], msg["item_id"], msg["target_id"], msg["discard_income"])

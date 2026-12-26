@@ -54,3 +54,14 @@ def backup() -> dict:
              "part": "base_load", "settled_at": "2026-10-01T08:00:00+00:00", "note": None}
         ],
     }
+
+
+@pytest.fixture
+async def client(hass, entry, hass_ws_client, backup):
+    """Connected and subscribed, with the backup's data."""
+    await entry.runtime_data.async_import(backup, dry_run=False, replace=False)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/subscribe"})
+    assert (await client.receive_json())["success"]
+    await client.receive_json()  # the first snapshot
+    return client

@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES, DOMAIN, STORAGE_VERSION
+from .const import DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES, DOMAIN, MAX_PEOPLE, STORAGE_VERSION
 from .logic.backup import COLLECTIONS, FieldError, read_backup, read_fields, summarize
 
 type Row = dict[str, Any]
@@ -31,6 +31,8 @@ class BudgetError(Exception):
 
 # Entries with a form of their own; income and settlements are addressed by month instead
 EDITABLE = ("monthly_expenses", "periodic_expenses", "variable_expenses")
+# Lists everything else refers to
+MASTER = ("people", "expense_categories", "income_categories")
 SAVE_DELAY = 1
 
 
@@ -172,6 +174,71 @@ class BudgetStore:
 
     def snapshot(self) -> dict[str, Any]:
         return {"household": self.household, **{c: list(rows.values()) for c, rows in self.data.items()}}
+
+    # ─── People, categories, household ─────────────────────────────────────
+
+    @callback
+    def async_set_household(self, fields: Row) -> None:
+        self.household = {**self.household, **fields}
+        self._store.async_delay_save(self._serialize, SAVE_DELAY)
+        self._send({"type": "household", "household": self.household})
+
+    @callback
+    def async_save_master(self, collection: str, source: Row) -> Row:
+        """Creates (no id) or changes a person or category; fields that are left out stay as they are."""
+        rows = self.data[collection]
+        key = source.get("id")
+        if key and key not in rows:
+            raise BudgetError("not_found", "Der Eintrag wurde inzwischen gelöscht")
+        if not key and collection == "people":
+            if len(rows) >= MAX_PEOPLE:
+                raise BudgetError("too_many", f"Mehr als {MAX_PEOPLE} Personen sind nicht möglich")
+            used = {p["color"] for p in rows.values()}
+            source = {**source, "color": next(c for c in range(MAX_PEOPLE + 1) if c not in used)}
+        row = {"id": key or str(uuid4()), **self._read(collection, {**rows.get(key, {}), **source})}
+        if any(r["name"].casefold() == row["name"].casefold() for r in rows.values() if r["id"] != row["id"]):
+            raise BudgetError("duplicate", "Diesen Namen gibt es schon")
+        self._apply(collection, upsert=[row])
+        return row
+
+    @callback
+    def async_delete_master(self, collection: str, key: str, target: str | None, discard: bool) -> None:
+        """Deletes a person or category.
+
+        Expenses are never lost this way: those of a category move to `target`, a person with expenses stays.
+        Income entered for it goes too, but only when that was confirmed with `discard`.
+        """
+        rows = self.data[collection]
+        if key not in rows:
+            return
+        field = "person_id" if collection == "people" else "category_id"
+        if collection != "income_categories":
+            if len(rows) == 1:
+                raise BudgetError("last", "Mindestens ein Eintrag muss bleiben")
+            used = {c: [r for r in self.data[c].values() if r[field] == key] for c in EDITABLE}
+            if any(used.values()):
+                if collection == "people":
+                    raise BudgetError("in_use", "Dieser Person sind noch Ausgaben zugeordnet")
+                if target is None or target == key or target not in rows:
+                    raise BudgetError("in_use", "Die Kategorie wird noch verwendet")
+                for name, moved in used.items():
+                    self._apply(name, upsert=[{**r, "category_id": target} for r in moved])
+        if collection != "expense_categories":
+            income = [r["id"] for r in self.data["income"].values() if r[field] == key]
+            if income and not discard:
+                raise BudgetError("in_use", "Dazu sind noch Einnahmen erfasst")
+            self._apply("income", delete=income)
+        if collection == "people":
+            # A settlement survives the person, like in the web app
+            self._apply(
+                "monthly_settlements",
+                upsert=[
+                    {**r, **{f: None for f in ("payer_id", "recipient_id") if r[f] == key}}
+                    for r in self.data["monthly_settlements"].values()
+                    if key in (r["payer_id"], r["recipient_id"])
+                ],
+            )
+        self._apply(collection, delete=[key])
 
     # ─── Start and import ──────────────────────────────────────────────────
 

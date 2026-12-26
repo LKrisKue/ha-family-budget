@@ -7,8 +7,10 @@ import type {
   Collection,
   Editable,
   HomeAssistant,
+  Household,
   ImportSummary,
   IncomeEntry,
+  Master,
   Part,
   Row,
 } from "./types.ts";
@@ -134,6 +136,8 @@ export class BudgetStore {
       this.fatal = undefined;
     } else if (event.type === "change") {
       if (this.data) this.data = applyChange(this.data, event);
+    } else if (event.type === "household") {
+      if (this.data) this.data = { ...this.data, household: event.household };
     } else if (event.type === "denied") {
       this.disconnect();
       this.deny();
@@ -177,6 +181,19 @@ export class BudgetStore {
 
   setIncome(entries: IncomeEntry[]): Promise<void> {
     return this.call("income", { entries });
+  }
+
+  setHousehold(change: Partial<Household>): Promise<void> {
+    return this.call("household", change);
+  }
+
+  saveMaster(collection: Master, item: { id?: string; name: string; is_savings?: boolean }): Promise<unknown> {
+    return this.call("master/save", { collection, item });
+  }
+
+  /** `target_id`: category that takes over the expenses; `discard_income`: also delete the income entered for it */
+  deleteMaster(collection: Master, item_id: string, target_id: string | null, discard_income: boolean): Promise<void> {
+    return this.call("master/delete", { collection, item_id, target_id, discard_income });
   }
 
   settle(month: string, part: Part, amount: number, payer_id: string | null, recipient_id: string | null): Promise<void> {

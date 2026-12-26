@@ -5,6 +5,8 @@ export interface Format {
   percent(value: number): string;
   /** Amount without currency, for input fields */
   decimal(value: number): string;
+  /** Whole amounts for a chart axis, shortened from 10,000 */
+  axis(value: number): string;
   month(key: string): string;
   shortMonth(key: string): string;
   weekday(date: Date): string;
@@ -16,6 +18,7 @@ export function createFormat(language: string, currency: string): Format {
   const money = new Intl.NumberFormat(language, { style: "currency", currency });
   const percent = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 1 });
   const decimal = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const whole = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
   const shortMonth = new Intl.DateTimeFormat(language, { month: "short" });
   const weekday = new Intl.DateTimeFormat(language, { weekday: "short", day: "numeric", month: "long" });
   const month = new Intl.DateTimeFormat(language, { month: "long", year: "numeric" });
@@ -25,6 +28,7 @@ export function createFormat(language: string, currency: string): Format {
     money: (value) => money.format(Math.abs(value) < 0.005 ? 0 : value),
     percent: (value) => percent.format(value),
     decimal: (value) => decimal.format(value),
+    axis: (value) => (value >= 10_000 ? `${whole.format(value / 1000)}k` : whole.format(value)),
     month: (key) => month.format(toDate(`${key}-01`)),
     shortMonth: (key) => shortMonth.format(toDate(`${key}-01`)),
     weekday: (date) => weekday.format(date),

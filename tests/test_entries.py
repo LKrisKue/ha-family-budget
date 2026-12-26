@@ -4,18 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from .test_integration import _call, _subscribe
+from .test_integration import _call
 
 BOOKING = {"category_id": "c1", "person_id": "p2", "kind": "shared", "amount": 7.999, "date": "2026-10-09",
            "note": " Brot ", "place": ""}
-
-
-@pytest.fixture
-async def client(hass, entry, hass_ws_client, backup):
-    await entry.runtime_data.async_import(backup, dry_run=False, replace=False)
-    client = await hass_ws_client(hass)
-    await _subscribe(client)
-    return client
 
 
 async def test_booking_create_change_delete_restore(entry, client) -> None:

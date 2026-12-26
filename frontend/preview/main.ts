@@ -35,6 +35,23 @@ const demo: Budget = {
 };
 const empty = Object.fromEntries(Object.entries(demo).map(([k, v]) => [k, Array.isArray(v) ? [] : v])) as unknown as Budget;
 
+if (query.has("year")) {
+  // A whole year with some movement, for the statistics
+  const categories = ["Lebensmittel", "Fahrzeuge", "Freizeit & Urlaub", "Telekommunikation", "Kinder"];
+  demo.expense_categories.push(...categories.map((name, i) => ({ id: `x${i}`, name, is_savings: false })));
+  const places = ["Markt", "Bäcker", "Drogerie", "Tankstelle", "Kino", "Baumarkt", "Buchladen", "Café", "Zoo", "Apotheke", "Kiosk", "Gärtnerei", "Museum"];
+  const year = month.slice(0, 4);
+  demo.income = [];
+  demo.variable_expenses = [];
+  for (let m = 1; m <= 12; m++) {
+    const key = `${year}-${String(m).padStart(2, "0")}`;
+    names.forEach((_, i) => demo.income.push({ id: `${key}${i}`, person_id: `p${i}`, category_id: "i1", month: `${key}-01`, amount: 2000 - i * 400 + (m === 11 ? 900 : 0) }));
+    for (let n = 0; n < 26; n++) {
+      demo.variable_expenses.push({ id: `${key}v${n}`, category_id: `x${(n * n) % 5}`, person_id: `p${n % names.length}`, kind: n % 6 ? "shared" : "own", amount: 12 + ((n * 37 + m * 53) % 70), date: `${key}-${String(n + 1).padStart(2, "0")}`, note: null, place: n % 9 ? places[(n * m) % 13] : null, created_at: null });
+    }
+  }
+}
+
 let send: (event: BudgetEvent) => void = () => {};
 /** What the integration would answer, without its checks */
 let current = query.has("fresh") ? empty : demo;
@@ -53,6 +70,22 @@ const commands: Record<string, (m: any) => unknown> = {
   delete: ({ collection, item_id }) => change(collection, [], [item_id]),
   income: ({ entries }: { entries: Omit<Income, "id">[] }) =>
     change("income", entries.map((e) => ({ ...e, id: `${e.person_id} ${e.category_id} ${e.month}` })), current.income.filter((r) => entries.some((e) => e.month === r.month && e.person_id === r.person_id)).map((r) => r.id)),
+  household: ({ type: _, ...fields }) => {
+    current = { ...current, household: { ...current.household, ...fields } };
+    send({ type: "household", household: current.household });
+  },
+  "master/save": ({ collection, item }: { collection: Collection; item: { id?: string } }) => {
+    const old = (current[collection] as { id: string }[]).find((r) => r.id === item.id);
+    change(collection, [{ color: 2, ...old, ...item, id: item.id ?? crypto.randomUUID() } as Row<Collection>]);
+  },
+  "master/delete": ({ collection, item_id, target_id }) => {
+    if (target_id) {
+      for (const c of ["monthly_expenses", "periodic_expenses", "variable_expenses"] as const) {
+        change(c, (current[c] as Row<typeof c>[]).filter((r) => r.category_id === item_id).map((r) => ({ ...r, category_id: target_id })));
+      }
+    }
+    change(collection, [], [item_id]);
+  },
   settle: ({ month, part, amount, payer_id, recipient_id }) =>
     change("monthly_settlements", [{ id: part + month, month, part, amount, payer_id, recipient_id, note: null, settled_at: new Date().toISOString() } as Settlement]),
   unsettle: ({ month, part }) =>
@@ -61,6 +94,7 @@ const commands: Record<string, (m: any) => unknown> = {
 const hass: HomeAssistant = {
   language: query.has("en") ? "en" : "de",
   config: { currency: "EUR" },
+  themes: { darkMode: query.has("dark") },
   connection: {
     async subscribeMessage(callback) {
       if (query.has("denied")) throw { code: "unauthorized", message: "" };
@@ -70,7 +104,7 @@ const hass: HomeAssistant = {
     },
   },
   async callWS<T>(message: Record<string, unknown>) {
-    const command = commands[String(message.type).split("/")[1]];
+    const command = commands[String(message.type).replace("family_budget/", "")];
     if (command) return command(message) as T;
     const backup = message.backup as Budget | undefined;
     if (backup && !Array.isArray(backup.people)) throw { message: "Die Datei ist keine Sicherung der Haushaltsrechnung." };

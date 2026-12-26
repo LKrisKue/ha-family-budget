@@ -102,6 +102,8 @@ export type Row<C extends Collection> = Budget[C][number];
 
 /** Entries with a form of their own */
 export type Editable = "monthly_expenses" | "periodic_expenses" | "variable_expenses";
+/** Lists everything else refers to */
+export type Master = "people" | "expense_categories" | "income_categories";
 export type Contract = MonthlyExpense | PeriodicExpense;
 export type IncomeEntry = Omit<Income, "id">;
 
@@ -115,6 +117,7 @@ export interface Change<C extends Collection = Collection> {
 export type BudgetEvent =
   | { type: "snapshot"; data: Budget }
   | Change
+  | { type: "household"; household: Household }
   | { type: "denied" } | { type: "closed" };
 
 /** The part of Home Assistant's frontend API the panel uses */
@@ -122,6 +125,7 @@ export interface HomeAssistant {
   language?: string;
   locale?: { language?: string };
   config?: { currency?: string };
+  themes?: { darkMode?: boolean };
   connection: {
     subscribeMessage<T>(callback: (event: T) => void, message: Record<string, unknown>): Promise<() => void>;
   };

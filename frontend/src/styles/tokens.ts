@@ -29,6 +29,12 @@ export const tokens = css`
     --area-shopping: color-mix(in srgb, #2f9e6e 16%, var(--card-background-color, #fff));
     --area-chores: color-mix(in srgb, #8a6fd1 16%, var(--card-background-color, #fff));
 
+    /* Chart series; order and steps are checked for colour blindness on light and dark cards */
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --series-3: #00b894;
+    --series-4: #f2a600;
+
     --font-display: var(--ha-font-family-body, Roboto, "Noto Sans", system-ui, sans-serif);
     --font-text: var(--ha-font-family-body, Roboto, "Noto Sans", system-ui, sans-serif);
     --fs-small: 0.8125rem;
@@ -51,5 +57,11 @@ export const tokens = css`
     --stroke: 1px;
     --target: 48px;
     --tabbar-h: 68px;
+  }
+  :host([dark]) {
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
   }
 `;
