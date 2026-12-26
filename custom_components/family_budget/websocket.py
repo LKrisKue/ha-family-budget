@@ -16,11 +16,16 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN, MAX_NAME, MAX_PEOPLE
-from .logic.backup import BackupError
-from .store import BudgetError, BudgetStore
+from .logic.backup import PARTS, BackupError
+from .store import EDITABLE, BudgetError, BudgetStore
 
 type Connection = websocket_api.ActiveConnection
 type Handler = Callable[[Connection, dict[str, Any], BudgetStore], Awaitable[Any]]
+
+ID = vol.All(str, vol.Length(min=1, max=64))
+# Months are stored as their first day
+MONTH = vol.All(str, vol.Match(r"^\d{4}-(0[1-9]|1[0-2])-01$"))
+MAX_INCOME_ENTRIES = 2000
 
 NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=MAX_NAME))
 
@@ -60,14 +65,23 @@ def with_store(handler: Handler) -> Callable[..., Awaitable[None]]:
 
 @callback
 def async_register_websocket(hass: HomeAssistant) -> None:
-    for command in (ws_subscribe, ws_start, ws_import):
+    for command in (
+        ws_subscribe,
+        ws_start,
+        ws_import,
+        ws_save,
+        ws_delete,
+        ws_income,
+        ws_settle,
+        ws_unsettle,
+    ):
         websocket_api.async_register_command(hass, command)
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/subscribe"})
 @callback
 def ws_subscribe(hass: HomeAssistant, connection: Connection, msg: dict[str, Any]) -> None:
-    """Sends everything once, then again whenever it was replaced."""
+    """Sends everything once, then every change as it happens."""
     try:
         store = _open_store(hass, connection)
     except BudgetError as err:
@@ -86,7 +100,7 @@ def ws_subscribe(hass: HomeAssistant, connection: Connection, msg: dict[str, Any
             send({"type": "denied"})
         elif event["type"] == "snapshot":
             send({"type": "snapshot", "data": store.snapshot()})
-        elif event["type"] == "closed":
+        elif event["type"] in ("change", "closed"):
             send(event)
 
     connection.subscriptions[msg["id"]] = store.async_listen(forward)
@@ -118,3 +132,76 @@ async def ws_start(connection: Connection, msg: dict[str, Any], store: BudgetSto
 @with_store
 async def ws_import(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> dict[str, Any]:
     return await store.async_import(msg["backup"], dry_run=msg["dry_run"], replace=msg["replace"])
+
+
+# ─── Entries ───────────────────────────────────────────────────────────────
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/save",
+        vol.Required("collection"): vol.In(EDITABLE),
+        # The fields are checked by the store, with the same rules as an import
+        vol.Required("item"): vol.Schema({vol.Optional("id"): ID}, extra=vol.ALLOW_EXTRA),
+        vol.Optional("restore", default=False): bool,
+    }
+)
+@websocket_api.async_response
+@with_store
+async def ws_save(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> dict[str, Any]:
+    return store.async_save_item(msg["collection"], msg["item"], restore=msg["restore"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/delete",
+        vol.Required("collection"): vol.In(EDITABLE),
+        vol.Required("item_id"): ID,
+    }
+)
+@websocket_api.async_response
+@with_store
+async def ws_delete(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
+    store.async_delete_item(msg["collection"], msg["item_id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/income",
+        vol.Required("entries"): vol.All([dict], vol.Length(min=1, max=MAX_INCOME_ENTRIES)),
+    }
+)
+@websocket_api.async_response
+@with_store
+async def ws_income(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
+    store.async_set_income(msg["entries"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settle",
+        vol.Required("month"): MONTH,
+        vol.Required("part"): vol.In(PARTS),
+        vol.Required("amount"): vol.Any(int, float),
+        # Both empty when nothing had to be paid or more than two people were involved
+        vol.Optional("payer_id", default=None): vol.Any(None, ID),
+        vol.Optional("recipient_id", default=None): vol.Any(None, ID),
+    }
+)
+@websocket_api.async_response
+@with_store
+async def ws_settle(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
+    store.async_settle({key: msg[key] for key in ("month", "part", "amount", "payer_id", "recipient_id")})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/unsettle",
+        vol.Required("month"): MONTH,
+        vol.Required("part"): vol.In(PARTS),
+    }
+)
+@websocket_api.async_response
+@with_store
+async def ws_unsettle(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
+    store.async_unsettle(msg["month"], msg["part"])

@@ -9,12 +9,14 @@ Gemeinsame Haushaltskosten **fair nach Einkommen** teilen – lokal in Home Assi
 |---|---|
 | Zugriff nur für ausgewählte Benutzer | fertig |
 | Sicherung der Haushaltsrechnung übernehmen, Daten als JSON speichern | fertig |
-| Übersicht: Ausgleich, Fristen, Fälligkeiten, Einnahmen und Ausgaben je Person | fertig (nur Anzeige) |
-| Verträge, Buchungen, Einnahmen erfassen, Ausgleich als erledigt vermerken | geplant |
+| Übersicht: Ausgleich (auch als erledigt vermerken), Fristen, Fälligkeiten, Einnahmen und Ausgaben je Person | fertig |
+| Ausgaben: monatliche und periodische Verträge, beenden oder löschen, suchen und filtern | fertig |
+| Variable Ausgaben: Schnellerfassung über „+“ mit häufigen Kategorien und Orten | fertig |
+| Einnahmen: je Monat und Person, auf Folgemonate übertragen, Vorjahr übernehmen | fertig |
 | Analysen, Kategorien und Personen verwalten, CSV | geplant |
 | Dashboard-Karte zum schnellen Buchen, Hinweise auf Kündigungsfristen | geplant |
 
-Bis das Erfassen da ist, bleibt die Haushaltsrechnung die führende App. Die Sicherung lässt sich beliebig oft neu übernehmen.
+Eine Sicherung ersetzt beim Übernehmen alles, was hier erfasst wurde. Beide Apps also nicht parallel führen.
 
 ## Installation
 
@@ -57,6 +59,8 @@ Sicherungen mit deutschen Schlüsseln werden gelesen.
 
 - `custom_components/family_budget` – Integration (Python): `store.py` ist die einzige Stelle, die schreibt;
   `websocket.py` prüft den Zugriff; `logic/backup.py` liest und prüft Sicherungen, ohne Home Assistant.
+- Jede Änderung geht über `BudgetStore._apply` auf die Platte und an alle offenen Panels; Eingaben und Import
+  werden mit denselben Regeln (`read_fields`) geprüft.
 - `frontend` – Panel in **Lit + TypeScript**, Rechenlogik in `src/lib/calculations.ts`. `npm run check` =
   Typprüfung, Tests, Build nach `custom_components/family_budget/frontend/` (gehört ins Repository).
 - `node preview/build.mjs`, dann `preview/dist` über einen kleinen Webserver öffnen: Panel mit erfundenen Daten

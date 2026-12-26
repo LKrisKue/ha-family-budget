@@ -26,6 +26,15 @@ export const monthKey = (year: number, month: number): string => `${year}-${Stri
 
 export const monthOf = (date: Date): string => monthKey(date.getFullYear(), date.getMonth());
 
+export const isoDay = (date: Date): string => `${monthOf(date)}-${String(date.getDate()).padStart(2, "0")}`;
+
+export const lastDayOf = (key: string): string => {
+  const { year, month } = parseDay(`${key}-01`);
+  return isoDay(new Date(year, month + 1, 0));
+};
+
+export const toDate = (iso: string): Date => addMonths(parseDay(iso), 0);
+
 export const shiftMonth = (key: string, n: number): string => {
   const { year, month } = parseDay(`${key}-01`);
   return monthOf(new Date(year, month + n, 1));

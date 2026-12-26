@@ -56,7 +56,7 @@ async def _options_changed(hass: HomeAssistant, entry: BudgetConfigEntry) -> Non
 
 async def async_unload_entry(hass: HomeAssistant, entry: BudgetConfigEntry) -> bool:
     async_remove_panel(hass, PANEL_PATH)
-    entry.runtime_data.async_close()
+    await entry.runtime_data.async_close()
     return True
 
 

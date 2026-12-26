@@ -11,10 +11,12 @@ from uuid import uuid4
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES, DOMAIN, STORAGE_VERSION
-from .logic.backup import COLLECTIONS, read_backup, summarize
+from .logic.backup import COLLECTIONS, FieldError, read_backup, read_fields, summarize
 
+type Row = dict[str, Any]
 type Event = dict[str, Any]
 type Listener = Callable[[Event], None]
 
@@ -25,6 +27,11 @@ class BudgetError(Exception):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+# Entries with a form of their own; income and settlements are addressed by month instead
+EDITABLE = ("monthly_expenses", "periodic_expenses", "variable_expenses")
+SAVE_DELAY = 1
 
 
 class BudgetStore:
@@ -59,8 +66,11 @@ class BudgetStore:
         for collection in COLLECTIONS:
             self.data[collection] = dict(stored.get(collection, {}))
 
+    def _serialize(self) -> dict[str, Any]:
+        return {"household": self.household, **self.data}
+
     async def async_save(self) -> None:
-        await self._store.async_save({"household": self.household, **self.data})
+        await self._store.async_save(self._serialize())
 
     async def async_remove(self) -> None:
         await self._store.async_remove()
@@ -75,11 +85,90 @@ class BudgetStore:
         for listener in list(self._listeners):
             listener(event)
 
-    @callback
-    def async_close(self) -> None:
+    async def async_close(self) -> None:
         """The integration is unloaded: open panels subscribe again on their own."""
+        await self.async_save()
         self._send({"type": "closed"})
         self._listeners.clear()
+
+    @callback
+    def _apply(self, collection: str, *, upsert: Iterable[Row] = (), delete: Iterable[str] = ()) -> None:
+        """The one way a change gets in: into the data, to the disk and to all open panels."""
+        rows = list(upsert)
+        # Only ids that existed; an income of 0 may never have been stored
+        gone = [key for key in delete if self.data[collection].pop(key, None) is not None]
+        self.data[collection].update((row["id"], row) for row in rows)
+        if rows or gone:
+            self._store.async_delay_save(self._serialize, SAVE_DELAY)
+            self._send({"type": "change", "collection": collection, "upsert": rows, "delete": gone})
+
+    def _read(self, collection: str, source: Row) -> Row:
+        """Checks the fields and that person and category exist."""
+        try:
+            row = read_fields(collection, source)
+        except FieldError as err:
+            raise BudgetError("invalid", f"{err} ({err.field})") from err
+        if "category_id" in row:
+            categories = "income_categories" if collection == "income" else "expense_categories"
+            if row["category_id"] not in self.data[categories]:
+                raise BudgetError("not_found", "Die Kategorie gibt es nicht mehr")
+        for field in ("person_id", "payer_id", "recipient_id"):
+            if row.get(field) is not None and row[field] not in self.data["people"]:
+                raise BudgetError("not_found", "Die Person gibt es nicht mehr")
+        return row
+
+    # ─── Entries ───────────────────────────────────────────────────────────
+
+    @callback
+    def async_save_item(self, collection: str, source: Row, *, restore: bool = False) -> Row:
+        """Creates (no id) or changes an expense. `restore` brings a deleted one back under its old id."""
+        key = source.get("id")
+        old = self.data[collection].get(key) if key else None
+        if key and old is None and not restore:
+            raise BudgetError("not_found", "Der Eintrag wurde inzwischen gelöscht")
+        row = {"id": key or str(uuid4()), **self._read(collection, source)}
+        if not restore:
+            row["created_at"] = old["created_at"] if old else dt_util.utcnow().isoformat()
+        self._apply(collection, upsert=[row])
+        return row
+
+    @callback
+    def async_delete_item(self, collection: str, key: str) -> None:
+        self._apply(collection, delete=[key])
+
+    @callback
+    def async_set_income(self, entries: list[Row]) -> None:
+        """Sets the amount per person, category and month – all entries or none. 0 removes the entry."""
+        existing = {(r["person_id"], r["category_id"], r["month"]): r["id"] for r in self.data["income"].values()}
+        upsert: dict[str, Row] = {}
+        delete: set[str] = set()
+        for source in entries:
+            row = self._read("income", source)
+            place = (row["person_id"], row["category_id"], row["month"])
+            key = existing.setdefault(place, str(uuid4()))
+            upsert.pop(key, None)
+            delete.discard(key)
+            if row["amount"]:
+                upsert[key] = {"id": key, **row}
+            else:
+                delete.add(key)
+        self._apply("income", upsert=upsert.values(), delete=delete)
+
+    def _settlement_id(self, month: str, part: str) -> str | None:
+        rows = self.data["monthly_settlements"].values()
+        return next((r["id"] for r in rows if r["month"] == month and r["part"] == part), None)
+
+    @callback
+    def async_settle(self, source: Row) -> None:
+        """Notes that a part of a month has been paid."""
+        row = self._read("monthly_settlements", {**source, "settled_at": dt_util.utcnow().isoformat()})
+        key = self._settlement_id(row["month"], row["part"]) or str(uuid4())
+        self._apply("monthly_settlements", upsert=[{"id": key, **row}])
+
+    @callback
+    def async_unsettle(self, month: str, part: str) -> None:
+        if key := self._settlement_id(month, part):
+            self._apply("monthly_settlements", delete=[key])
 
     def snapshot(self) -> dict[str, Any]:
         return {"household": self.household, **{c: list(rows.values()) for c, rows in self.data.items()}}
@@ -105,6 +194,7 @@ class BudgetStore:
             {"name": n, "is_savings": savings} for n, savings in DEFAULT_EXPENSE_CATEGORIES
         )
         self.data["income_categories"] = rows({"name": n} for n in DEFAULT_INCOME_CATEGORIES)
+        self.household = {**self.household, "variable_enabled": True}
         await self._replaced()
 
     async def async_import(self, raw: Any, *, dry_run: bool, replace: bool) -> dict[str, Any]:

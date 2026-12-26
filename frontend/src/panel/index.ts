@@ -1,10 +1,22 @@
 import { define } from "../shared/define.ts";
+import { BookingForm } from "./booking-form.ts";
+import { ContractForm } from "./contract-form.ts";
 import { DataView } from "./data-view.ts";
+import { ExpensesView } from "./expenses-view.ts";
 import { FamilyBudgetPanel } from "./family-budget-panel.ts";
 import { ImportCard } from "./import-card.ts";
+import { IncomeView } from "./income-view.ts";
+import { MonthNav } from "./month-nav.ts";
 import { OverviewView } from "./overview-view.ts";
 import { SetupView } from "./setup-view.ts";
+import { BudgetSheet } from "./sheet.ts";
 
+define("fb-sheet", BudgetSheet);
+define("fb-month-nav", MonthNav);
+define("fb-booking-form", BookingForm);
+define("fb-contract-form", ContractForm);
+define("fb-expenses-view", ExpensesView);
+define("fb-income-view", IncomeView);
 define("fb-import-card", ImportCard);
 define("fb-setup-view", SetupView);
 define("fb-overview-view", OverviewView);

@@ -98,7 +98,24 @@ export interface ImportSummary {
   last_month: string | null;
 }
 
-export type BudgetEvent = { type: "snapshot"; data: Budget } | { type: "denied" } | { type: "closed" };
+export type Row<C extends Collection> = Budget[C][number];
+
+/** Entries with a form of their own */
+export type Editable = "monthly_expenses" | "periodic_expenses" | "variable_expenses";
+export type Contract = MonthlyExpense | PeriodicExpense;
+export type IncomeEntry = Omit<Income, "id">;
+
+export interface Change<C extends Collection = Collection> {
+  type: "change";
+  collection: C;
+  upsert: Row<C>[];
+  delete: string[];
+}
+
+export type BudgetEvent =
+  | { type: "snapshot"; data: Budget }
+  | Change
+  | { type: "denied" } | { type: "closed" };
 
 /** The part of Home Assistant's frontend API the panel uses */
 export interface HomeAssistant {

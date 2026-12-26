@@ -7,6 +7,12 @@ import { addMonths, monthOf, parseDay, startOfDay } from "./dates.ts";
 export const applies = (r: Pick<MonthlyExpense, "valid_from" | "valid_until">, key: string): boolean =>
   (!r.valid_from || r.valid_from.slice(0, 7) <= key) && (!r.valid_until || r.valid_until.slice(0, 7) >= key);
 
+/** Status of a contract relative to a month */
+export const status = (r: Pick<MonthlyExpense, "valid_from" | "valid_until">, key: string): "active" | "ended" | "planned" => {
+  if (applies(r, key)) return "active";
+  return r.valid_from && r.valid_from.slice(0, 7) > key ? "planned" : "ended";
+};
+
 type Recurring = Pick<PeriodicExpense, "due_date" | "interval_months">;
 
 export const dueInMonth = (r: Recurring, key: string): boolean => {

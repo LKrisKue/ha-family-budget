@@ -16,6 +16,11 @@ export class ViewElement extends LitElement {
     this.requestUpdate(); // changes made while the element was not in the document
   }
 
+  /** Access may be withdrawn at any time; a view on its way out must not draw without data */
+  protected shouldUpdate(): boolean {
+    return !!this.store.data;
+  }
+
   disconnectedCallback(): void {
     super.disconnectedCallback();
     this.store.detach(this);

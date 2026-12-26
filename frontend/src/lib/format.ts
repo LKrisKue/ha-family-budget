@@ -1,9 +1,13 @@
-import { parseDay } from "./dates.ts";
+import { toDate } from "./dates.ts";
 
 export interface Format {
   money(value: number): string;
   percent(value: number): string;
+  /** Amount without currency, for input fields */
+  decimal(value: number): string;
   month(key: string): string;
+  shortMonth(key: string): string;
+  weekday(date: Date): string;
   day(date: Date): string;
 }
 
@@ -11,16 +15,30 @@ export interface Format {
 export function createFormat(language: string, currency: string): Format {
   const money = new Intl.NumberFormat(language, { style: "currency", currency });
   const percent = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 1 });
+  const decimal = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const shortMonth = new Intl.DateTimeFormat(language, { month: "short" });
+  const weekday = new Intl.DateTimeFormat(language, { weekday: "short", day: "numeric", month: "long" });
   const month = new Intl.DateTimeFormat(language, { month: "long", year: "numeric" });
   const day = new Intl.DateTimeFormat(language, { day: "2-digit", month: "2-digit", year: "numeric" });
   return {
     // Sums of floats may end up at −0.00
     money: (value) => money.format(Math.abs(value) < 0.005 ? 0 : value),
     percent: (value) => percent.format(value),
-    month: (key) => {
-      const { year, month: m } = parseDay(`${key}-01`);
-      return month.format(new Date(year, m, 1));
-    },
+    decimal: (value) => decimal.format(value),
+    month: (key) => month.format(toDate(`${key}-01`)),
+    shortMonth: (key) => shortMonth.format(toDate(`${key}-01`)),
+    weekday: (date) => weekday.format(date),
     day: (date) => day.format(date),
   };
 }
+
+/**
+ * Reads an amount in any notation: the last separator is the decimal mark if one or two digits follow,
+ * all others separate thousands. "1.670,00", "1,670.00", "1670" and "1'670" are the same amount.
+ */
+export const parseAmount = (text: string): number => {
+  const cleaned = text.replace(/[^0-9.,]/g, "");
+  const match = /^(.*)[.,](\d{1,2})$/.exec(cleaned);
+  const whole = (match ? match[1] : cleaned).replace(/[.,]/g, "");
+  return Number(`${whole || 0}.${match ? match[2] : 0}`);
+};

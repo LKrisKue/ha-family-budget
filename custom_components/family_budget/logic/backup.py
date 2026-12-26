@@ -84,6 +84,14 @@ class BackupError(Exception):
     """The file cannot be taken over; the message is shown to the user."""
 
 
+class FieldError(ValueError):
+    """One field of an entry is missing or invalid."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
 # ─── Fields ────────────────────────────────────────────────────────────────
 
 
@@ -213,6 +221,19 @@ _UNIQUE = {
 }
 
 
+def read_fields(collection: str, source: Row) -> Row:
+    """All known fields of an entry (without id), checked and in their stored form; raises FieldError."""
+    row: Row = {}
+    for field, read in _FIELDS[collection].items():
+        try:
+            row[field] = read(source.get(field))
+        except ValueError as err:
+            raise FieldError(field, str(err)) from err
+    if row.get("valid_from") and row.get("valid_until") and row["valid_until"] < row["valid_from"]:
+        raise FieldError("valid_until", "Das Ende liegt vor dem Beginn")
+    return row
+
+
 # ─── File ──────────────────────────────────────────────────────────────────
 
 
@@ -236,15 +257,11 @@ def _read_rows(collection: str, rows: Any) -> dict[str, Row]:
     seen: set[tuple[Any, ...]] = set()
     for number, raw in enumerate(rows, 1):
         source = _modernize(raw)
-        field = "id"
         try:
-            row: Row = {"id": _text(source.get("id"), 64)}
-            for field, read in _FIELDS[collection].items():
-                row[field] = read(source.get(field))
+            row: Row = {"id": _text(source.get("id"), 64), **read_fields(collection, source)}
         except ValueError as err:
+            field = err.field if isinstance(err, FieldError) else "id"
             raise BackupError(f"{label}, Eintrag {number}, Feld „{field}“: {err}.") from err
-        if row.get("valid_from") and row.get("valid_until") and row["valid_until"] < row["valid_from"]:
-            raise BackupError(f"{label}, Eintrag {number}: Das Ende liegt vor dem Beginn.")
         if row["id"] in result:
             raise BackupError(f"{label}, Eintrag {number}: Die Kennung kommt doppelt vor.")
         if unique := _UNIQUE.get(collection):

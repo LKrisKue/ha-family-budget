@@ -1,22 +1,21 @@
 import { css, html, nothing } from "lit";
-import { state } from "lit/decorators.js";
-import { addUp, calculate, sum, transfers, upcomingDeadlines, upcomingPayments, type MonthResult, type PerPerson } from "../lib/calculations.ts";
-import { daysUntil, monthOf, shiftMonth } from "../lib/dates.ts";
+import { addUp, calculate, sum, transfers, upcomingDeadlines, upcomingPayments, type MonthResult, type PerPerson, type Transfer } from "../lib/calculations.ts";
+import { daysUntil, monthOf } from "../lib/dates.ts";
 import type { TextKey } from "../shared/i18n.ts";
-import { icon, mdiArrowRight, mdiCalendarClock, mdiCheckCircle, mdiChevronLeft, mdiChevronRight, mdiContentCut } from "../shared/icons.ts";
+import { icon, mdiArrowRight, mdiCalendarClock, mdiCheckCircle, mdiContentCut } from "../shared/icons.ts";
 import type { Budget, Part } from "../shared/types.ts";
 import { base } from "../styles/base.ts";
 import { ViewElement } from "./view-element.ts";
 
 export class OverviewView extends ViewElement {
-  @state() private month = monthOf(new Date());
+  private get month(): string {
+    return this.store.month;
+  }
 
   static styles = [
     base,
     css`
       :host { display: block; container-type: inline-size; }
-      .months { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
-      .months button.name { border: 0; background: none; padding: var(--sp-2); font-size: var(--fs-title); font-weight: 600; cursor: pointer; }
       .grid { display: grid; gap: var(--sp-4); align-items: start; }
       @container (min-width: 820px) { .grid { grid-template-columns: minmax(300px, 2fr) 3fr; } }
 
@@ -24,6 +23,7 @@ export class OverviewView extends ViewElement {
       .even { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-large); font-weight: 600; }
       .even svg { width: 26px; height: 26px; color: var(--success-color, #2e7d32); }
       .part { display: grid; gap: 2px; padding-top: var(--sp-4); border-top: 1px solid var(--border); }
+      .part .btn { justify-self: start; margin-top: var(--sp-2); }
       .line { display: flex; justify-content: space-between; gap: var(--sp-3); }
       .who { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-1); }
       .who svg { width: 16px; height: 16px; color: var(--ink-soft); }
@@ -50,26 +50,12 @@ export class OverviewView extends ViewElement {
 
   render() {
     const data = this.store.data!;
-    const t = this.t;
     const result = calculate(data, this.month);
     const today = new Date();
-    return html`<div class="stack">
-      <div class="months">
-        <button type="button" class="icon-btn" aria-label=${t("month.previous")} @click=${() => (this.month = shiftMonth(this.month, -1))}>
-          ${icon(mdiChevronLeft)}
-        </button>
-        <button type="button" class="name" title=${t("month.today")} aria-live="polite" @click=${() => (this.month = monthOf(today))}>
-          ${this.format.month(this.month)}
-        </button>
-        <button type="button" class="icon-btn" aria-label=${t("month.next")} @click=${() => (this.month = shiftMonth(this.month, 1))}>
-          ${icon(mdiChevronRight)}
-        </button>
-      </div>
-      <div class="grid">
+    return html`<div class="grid">
         <div class="stack">${this.settlement(data, result)}${this.comingUp(data, today)}</div>
         ${this.table(data, result)}
-      </div>
-    </div>`;
+      </div>`;
   }
 
   private settlement(data: Budget, r: MonthResult) {
@@ -117,10 +103,23 @@ export class OverviewView extends ViewElement {
           ? settled.settled_at
             ? t("settle.done", { date: this.format.day(new Date(settled.settled_at)), amount: amount! })
             : t("settle.done_undated", { amount: amount! })
-          : t("settle.open")}
+          : t(part === "consumption" && this.month === monthOf(new Date()) ? "settle.running" : "settle.open")}
         ${settled && (payerChanged || Math.abs(settled.amount - now) > 0.005) ? html`<strong>${t("settle.changed")}</strong>` : nothing}
       </p>
+      <button type="button" class="btn btn--small" @click=${() => this.toggle(part, list, !!settled)}>
+        ${t(settled ? "settle.unmark" : "settle.mark")}
+      </button>
     </div>`;
+  }
+
+  private toggle(part: Part, list: Transfer[], settled: boolean): void {
+    const { store, month } = this;
+    // Payer and recipient are only unambiguous for a single transfer
+    const only = list.length === 1 ? list[0] : undefined;
+    const amount = Math.round(list.reduce((a, x) => a + x.amount, 0) * 100) / 100;
+    void store.attempt(() =>
+      settled ? store.unsettle(month, part) : store.settle(month, part, amount, only?.from.id ?? null, only?.to.id ?? null)
+    );
   }
 
   private comingUp(data: Budget, today: Date) {

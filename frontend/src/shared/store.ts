@@ -1,7 +1,33 @@
 import type { ReactiveElement } from "lit";
-import type { Budget, BudgetEvent, HomeAssistant, ImportSummary } from "./types.ts";
+import { monthOf } from "../lib/dates.ts";
+import type {
+  Budget,
+  BudgetEvent,
+  Change,
+  Collection,
+  Editable,
+  HomeAssistant,
+  ImportSummary,
+  IncomeEntry,
+  Part,
+  Row,
+} from "./types.ts";
 
 const RETRY_MS = 1500;
+const NOTICE_MS = 7000;
+
+export interface Notice {
+  text: string;
+  error?: boolean;
+  undo?: () => Promise<unknown>;
+}
+
+const applyChange = <C extends Collection>(data: Budget, { collection, upsert, delete: gone }: Change<C>): Budget => {
+  const rows = new Map((data[collection] as Row<C>[]).map((r) => [r.id, r]));
+  for (const id of gone) rows.delete(id);
+  for (const row of upsert) rows.set(row.id, row);
+  return { ...data, [collection]: [...rows.values()] };
+};
 
 const has = <K extends string>(e: unknown, key: K): e is Record<K, unknown> => !!e && typeof e === "object" && key in e;
 
@@ -18,7 +44,12 @@ export class BudgetStore {
   denied = false;
   /** Connection problem (shown instead of the panel) */
   fatal?: string;
+  /** The month all views show, YYYY-MM */
+  month = monthOf(new Date());
+  /** Short message at the bottom, with "undo" where possible */
+  notice?: Notice;
 
+  private noticeTimer?: ReturnType<typeof setTimeout>;
   private hass?: HomeAssistant;
   private hosts = new Set<ReactiveElement>();
   private unsubscribe?: Promise<() => void>;
@@ -34,6 +65,30 @@ export class BudgetStore {
 
   private notify(): void {
     for (const host of this.hosts) host.requestUpdate();
+  }
+
+  showMonth(key: string): void {
+    this.month = key;
+    this.notify();
+  }
+
+  tell(notice?: Notice): void {
+    clearTimeout(this.noticeTimer);
+    this.notice = notice;
+    if (notice) this.noticeTimer = setTimeout(() => this.tell(), NOTICE_MS);
+    this.notify();
+  }
+
+  /** Runs a change; a failure is shown as a notice. Resolves to whether it worked. */
+  async attempt(action: () => Promise<unknown>, done?: Notice): Promise<boolean> {
+    try {
+      await action();
+    } catch (e) {
+      this.tell({ text: errorText(e), error: true });
+      return false;
+    }
+    if (done) this.tell(done);
+    return true;
   }
 
   connect(hass: HomeAssistant): void {
@@ -77,6 +132,8 @@ export class BudgetStore {
     if (event.type === "snapshot") {
       this.data = event.data;
       this.fatal = undefined;
+    } else if (event.type === "change") {
+      if (this.data) this.data = applyChange(this.data, event);
     } else if (event.type === "denied") {
       this.disconnect();
       this.deny();
@@ -98,5 +155,35 @@ export class BudgetStore {
 
   importBackup(backup: unknown, replace: boolean): Promise<ImportSummary> {
     return this.call("import", { backup, replace });
+  }
+
+  /** Creates (without id) or changes an expense */
+  save<C extends Editable>(collection: C, item: Omit<Row<C>, "id" | "created_at"> & { id?: string }): Promise<Row<C>> {
+    return this.call("save", { collection, item });
+  }
+
+  /** Deletes at once and offers to bring the entry back */
+  remove<C extends Editable>(collection: C, item: Row<C>, text: string): Promise<boolean> {
+    return this.attempt(() => this.call("delete", { collection, item_id: item.id }), {
+      text,
+      undo: () => this.call("save", { collection, item, restore: true }),
+    });
+  }
+
+  /** Takes back an entry that was just created */
+  discard(collection: Editable, id: string): Promise<void> {
+    return this.call("delete", { collection, item_id: id });
+  }
+
+  setIncome(entries: IncomeEntry[]): Promise<void> {
+    return this.call("income", { entries });
+  }
+
+  settle(month: string, part: Part, amount: number, payer_id: string | null, recipient_id: string | null): Promise<void> {
+    return this.call("settle", { month: `${month}-01`, part, amount, payer_id, recipient_id });
+  }
+
+  unsettle(month: string, part: Part): Promise<void> {
+    return this.call("unsettle", { month: `${month}-01`, part });
   }
 }

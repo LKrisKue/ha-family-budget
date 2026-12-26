@@ -92,7 +92,17 @@ async def test_start_without_backup(hass, entry, hass_ws_client) -> None:
 
 @pytest.mark.parametrize(
     ("command", "extra"),
-    [("subscribe", {}), ("start", {"people": ["X"]}), ("import", {"backup": {}}), ("import", {"backup": {}, "dry_run": True})],
+    [
+        ("subscribe", {}),
+        ("start", {"people": ["X"]}),
+        ("import", {"backup": {}}),
+        ("import", {"backup": {}, "dry_run": True}),
+        ("save", {"collection": "variable_expenses", "item": {}}),
+        ("delete", {"collection": "variable_expenses", "item_id": "v1"}),
+        ("income", {"entries": [{}]}),
+        ("settle", {"month": "2026-10-01", "part": "base_load", "amount": 1}),
+        ("unsettle", {"month": "2026-10-01", "part": "base_load"}),
+    ],
 )
 async def test_other_users_get_nothing(hass, entry, hass_ws_client, hass_read_only_access_token, command, extra) -> None:
     client = await hass_ws_client(hass, hass_read_only_access_token)

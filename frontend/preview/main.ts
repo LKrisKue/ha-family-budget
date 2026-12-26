@@ -1,7 +1,7 @@
 /* Panel without Home Assistant, with invented data. ?fresh = first start, ?denied, ?three = three people, ?dark */
 import "../src/panel/index.ts";
 import { monthOf } from "../src/lib/dates.ts";
-import type { Budget, BudgetEvent, HomeAssistant } from "../src/shared/types.ts";
+import type { Budget, BudgetEvent, Collection, HomeAssistant, Income, Row, Settlement } from "../src/shared/types.ts";
 
 const query = new URLSearchParams(location.search);
 const month = monthOf(new Date());
@@ -36,6 +36,28 @@ const demo: Budget = {
 const empty = Object.fromEntries(Object.entries(demo).map(([k, v]) => [k, Array.isArray(v) ? [] : v])) as unknown as Budget;
 
 let send: (event: BudgetEvent) => void = () => {};
+/** What the integration would answer, without its checks */
+let current = query.has("fresh") ? empty : demo;
+const change = (collection: Collection, upsert: Row<Collection>[], gone: string[] = []): void => {
+  const others = (current[collection] as Row<Collection>[]).filter((r) => !gone.includes(r.id) && !upsert.some((u) => u.id === r.id));
+  current = { ...current, [collection]: [...others, ...upsert] };
+  send({ type: "change", collection, upsert, delete: gone });
+};
+const commands: Record<string, (m: any) => unknown> = {
+  save: ({ collection, item }) => {
+    if (query.has("fail")) throw { message: "Die Kategorie gibt es nicht mehr" };
+    const row = { created_at: new Date().toISOString(), ...item, id: item.id ?? crypto.randomUUID() };
+    change(collection, [row]);
+    return row;
+  },
+  delete: ({ collection, item_id }) => change(collection, [], [item_id]),
+  income: ({ entries }: { entries: Omit<Income, "id">[] }) =>
+    change("income", entries.map((e) => ({ ...e, id: `${e.person_id} ${e.category_id} ${e.month}` })), current.income.filter((r) => entries.some((e) => e.month === r.month && e.person_id === r.person_id)).map((r) => r.id)),
+  settle: ({ month, part, amount, payer_id, recipient_id }) =>
+    change("monthly_settlements", [{ id: part + month, month, part, amount, payer_id, recipient_id, note: null, settled_at: new Date().toISOString() } as Settlement]),
+  unsettle: ({ month, part }) =>
+    change("monthly_settlements", [], current.monthly_settlements.filter((s) => s.month === month && s.part === part).map((s) => s.id)),
+};
 const hass: HomeAssistant = {
   language: query.has("en") ? "en" : "de",
   config: { currency: "EUR" },
@@ -43,14 +65,16 @@ const hass: HomeAssistant = {
     async subscribeMessage(callback) {
       if (query.has("denied")) throw { code: "unauthorized", message: "" };
       send = callback as typeof send;
-      setTimeout(() => send({ type: "snapshot", data: query.has("fresh") ? empty : demo }));
+      setTimeout(() => send({ type: "snapshot", data: current }));
       return () => {};
     },
   },
   async callWS<T>(message: Record<string, unknown>) {
+    const command = commands[String(message.type).split("/")[1]];
+    if (command) return command(message) as T;
     const backup = message.backup as Budget | undefined;
     if (backup && !Array.isArray(backup.people)) throw { message: "Die Datei ist keine Sicherung der Haushaltsrechnung." };
-    if (!message.dry_run) send({ type: "snapshot", data: backup ?? demo });
+    if (!message.dry_run) send({ type: "snapshot", data: (current = backup ?? demo) });
     const counts = backup && Object.fromEntries(Object.entries(empty).filter(([k]) => k !== "household").map(([k]) => [k, (backup[k as keyof Budget] as unknown[]).length]));
     return { counts, people: backup?.people.map((p) => p.name), first_month: month, last_month: month } as T;
   },
