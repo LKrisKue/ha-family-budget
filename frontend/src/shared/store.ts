@@ -12,6 +12,7 @@ import type {
   IncomeEntry,
   Master,
   Part,
+  Reminders,
   Row,
 } from "./types.ts";
 
@@ -194,6 +195,18 @@ export class BudgetStore {
   /** `target_id`: category that takes over the expenses; `discard_income`: also delete the income entered for it */
   deleteMaster(collection: Master, item_id: string, target_id: string | null, discard_income: boolean): Promise<void> {
     return this.call("master/delete", { collection, item_id, target_id, discard_income });
+  }
+
+  reminders(): Promise<Reminders> {
+    return this.call("reminders", {});
+  }
+
+  setReminders(recipients: string[], days: number): Promise<void> {
+    return this.call("reminders/set", { recipients, days });
+  }
+
+  testReminders(): Promise<void> {
+    return this.call("reminders/test", {});
   }
 
   settle(month: string, part: Part, amount: number, payer_id: string | null, recipient_id: string | null): Promise<void> {

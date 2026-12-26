@@ -79,6 +79,7 @@ export class SettingsView extends ViewElement {
       <h1>${t("tab.settings")}</h1>
       ${this.household()}
       ${LISTS.map((c) => html`<fb-master-list .collection=${c} .store=${store} .t=${t} .format=${format}></fb-master-list>`)}
+      <fb-reminder-settings .store=${store} .t=${t} .format=${format}></fb-reminder-settings>
       ${this.exports()}
       <fb-import-card replace .store=${store} .t=${t} .format=${format}></fb-import-card>
     </div>`;

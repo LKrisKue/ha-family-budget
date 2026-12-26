@@ -5,14 +5,15 @@ from __future__ import annotations
 import pathlib
 
 from homeassistant.components import panel_custom
-from homeassistant.components.frontend import async_remove_panel
+from homeassistant.components.frontend import add_extra_js_url, async_remove_panel
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_USERS, DOMAIN, PANEL_PATH, PANEL_URL, STATIC_URL, VERSION
+from .const import CARD_URL, CONF_USERS, DOMAIN, PANEL_PATH, PANEL_URL, STATIC_URL, VERSION
+from .reminders import async_schedule
 from .store import BudgetStore
 from .websocket import async_register_websocket
 
@@ -25,6 +26,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Static files and WebSocket commands (once); the panel follows the config entry."""
     folder = pathlib.Path(__file__).parent / "frontend"
     await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(folder), True)])
+    # The card is available in every dashboard without registering a resource by hand
+    add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
     async_register_websocket(hass)
     return True
 
@@ -45,6 +48,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BudgetConfigEntry) -> bo
         config={},
         embed_iframe=False,
     )
+    entry.async_on_unload(async_schedule(hass, store))
     entry.async_on_unload(entry.add_update_listener(_options_changed))
     return True
 

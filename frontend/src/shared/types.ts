@@ -114,6 +114,13 @@ export interface Change<C extends Collection = Collection> {
   delete: string[];
 }
 
+/** Who is told about cancellation deadlines, and how many days ahead */
+export interface Reminders {
+  recipients: string[];
+  days: number;
+  options: { action: string; name: string }[];
+}
+
 export type BudgetEvent =
   | { type: "snapshot"; data: Budget }
   | Change

@@ -105,6 +105,9 @@ async def test_start_without_backup(hass, entry, hass_ws_client) -> None:
         ("household", {"mode": "cash"}),
         ("master/save", {"collection": "people", "item": {"name": "X"}}),
         ("master/delete", {"collection": "people", "item_id": "p1"}),
+        ("reminders", {}),
+        ("reminders/set", {"recipients": [], "days": 14}),
+        ("reminders/test", {}),
     ],
 )
 async def test_other_users_get_nothing(hass, entry, hass_ws_client, hass_read_only_access_token, command, extra) -> None:

@@ -1,0 +1,12 @@
+[
+  {"today": "2026-10-16", "deadline": "2027-03-01", "expense": {"notice_period_days": 30, "renewal_date": "2027-03-31", "valid_until": null}},
+  {"today": "2026-10-16", "deadline": "2027-03-01", "expense": {"notice_period_days": 30, "renewal_date": "2020-03-31", "valid_until": null}},
+  {"today": "2026-10-16", "deadline": null, "expense": {"notice_period_days": null, "renewal_date": "2027-01-01", "valid_until": null}},
+  {"today": "2026-10-16", "deadline": null, "expense": {"notice_period_days": 30, "renewal_date": null, "valid_until": null}},
+  {"today": "2027-01-10", "deadline": "2027-01-29", "expense": {"notice_period_days": 30, "renewal_date": "2024-02-29", "valid_until": null}},
+  {"today": "2026-02-01", "deadline": "2026-01-29", "expense": {"notice_period_days": 30, "renewal_date": null, "valid_until": null, "due_date": "2025-08-31", "interval_months": 6}},
+  {"today": "2026-03-01", "deadline": "2026-08-01", "expense": {"notice_period_days": 30, "renewal_date": null, "valid_until": null, "due_date": "2025-08-31", "interval_months": 6}},
+  {"today": "2026-10-16", "deadline": null, "expense": {"notice_period_days": 30, "renewal_date": "2027-03-31", "valid_until": "2027-03-31"}},
+  {"today": "2026-10-16", "deadline": "2027-03-01", "expense": {"notice_period_days": 30, "renewal_date": "2027-03-31", "valid_until": "2028-12-31"}},
+  {"today": "2027-03-31", "deadline": "2027-03-01", "expense": {"notice_period_days": 30, "renewal_date": "2027-03-31", "valid_until": null}}
+]

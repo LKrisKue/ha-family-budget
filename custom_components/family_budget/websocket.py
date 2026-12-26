@@ -15,8 +15,9 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from .const import DOMAIN, MAX_NAME, MAX_PEOPLE
+from .const import DOMAIN, MAX_NAME, MAX_PEOPLE, REMINDER_DAYS
 from .logic.backup import MODES, PARTS, BackupError
+from .reminders import async_send, recipients
 from .store import EDITABLE, MASTER, BudgetError, BudgetStore
 
 type Connection = websocket_api.ActiveConnection
@@ -77,6 +78,9 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_household,
         ws_master_save,
         ws_master_delete,
+        ws_reminders,
+        ws_reminders_set,
+        ws_reminders_test,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -257,3 +261,45 @@ async def ws_master_save(connection: Connection, msg: dict[str, Any], store: Bud
 @with_store
 async def ws_master_delete(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
     store.async_delete_master(msg["collection"], msg["item_id"], msg["target_id"], msg["discard_income"])
+
+
+# ─── Reminders ─────────────────────────────────────────────────────────────
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/reminders"})
+@websocket_api.async_response
+@with_store
+async def ws_reminders(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> dict[str, Any]:
+    """The setting and what can be chosen. A chosen phone that is gone stays visible, so it can be removed."""
+    options = recipients(store.hass)
+    known = {o["action"] for o in options}
+    options += [{"action": a, "name": a} for a in store.reminders["recipients"] if a not in known]
+    return {**store.reminders, "options": options}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/reminders/set",
+        vol.Required("recipients"): vol.All([str], vol.Length(max=20)),
+        vol.Required("days"): vol.In(REMINDER_DAYS),
+    }
+)
+@websocket_api.async_response
+@with_store
+async def ws_reminders_set(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
+    allowed = {o["action"] for o in recipients(store.hass)} | set(store.reminders["recipients"])
+    if not set(msg["recipients"]) <= allowed:
+        raise BudgetError("not_found", "Diesen Empfänger gibt es nicht")
+    store.async_set_reminders(msg["recipients"], msg["days"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/reminders/test"})
+@websocket_api.async_response
+@with_store
+async def ws_reminders_test(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
+    actions = store.reminders["recipients"]
+    if not actions:
+        raise BudgetError("no_recipients", "Es ist kein Empfänger ausgewählt")
+    failed = await async_send(store.hass, actions, "Familienbudget", "Testnachricht: Hinweise kommen hier an.")
+    if failed:
+        raise BudgetError("not_sent", f"Nicht zugestellt an: {', '.join(failed)}")

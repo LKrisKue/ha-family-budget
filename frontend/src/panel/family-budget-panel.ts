@@ -2,12 +2,13 @@ import { LitElement, css, html, nothing, type PropertyValues } from "lit";
 import { property, state } from "lit/decorators.js";
 import { createFormat, type Format } from "../lib/format.ts";
 import { createTranslator, type Translate } from "../shared/i18n.ts";
-import { icon, mdiCashPlus, mdiChartBar, mdiClose, mdiCog, mdiLock, mdiPlus, mdiReceiptText, mdiScaleBalance } from "../shared/icons.ts";
+import { icon, mdiCashPlus, mdiChartBar, mdiCog, mdiLock, mdiPlus, mdiReceiptText, mdiScaleBalance } from "../shared/icons.ts";
 import { BudgetStore, type Notice } from "../shared/store.ts";
 import type { HomeAssistant, PanelInfo, Route } from "../shared/types.ts";
 import { base } from "../styles/base.ts";
 import { tokens } from "../styles/tokens.ts";
 import { shiftMonth } from "../lib/dates.ts";
+import { noticeContent, noticeStyles } from "./notice-bar.ts";
 import type { BudgetSheet } from "./sheet.ts";
 import type { ShowCategory } from "./stats-view.ts";
 
@@ -48,6 +49,7 @@ export class FamilyBudgetPanel extends LitElement {
   static styles = [
     tokens,
     base,
+    noticeStyles,
     css`
       :host { display: block; min-height: 100%; background: var(--bg); }
       .topbar {
@@ -93,24 +95,14 @@ export class FamilyBudgetPanel extends LitElement {
         bottom: calc(env(safe-area-inset-bottom) + 84px);
         inset-block-start: auto;
         inset-inline-end: auto;
-        align-items: center;
-        gap: var(--sp-2);
         width: max-content;
         margin: 0;
         border: 0;
         max-width: calc(100vw - 32px);
-        padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4);
         transform: translateX(-50%);
-        border-radius: var(--r-field);
-        background: var(--ink);
-        color: var(--surface);
         box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
       }
       .notice:popover-open { display: flex; }
-      .notice button { flex: none; min-height: 40px; padding: 0 var(--sp-3); border: 0; background: none; font-weight: 600; cursor: pointer; }
-      .notice button svg { display: block; width: 20px; height: 20px; }
-      .notice .undo { text-decoration: underline; text-underline-offset: 3px; }
-      .notice--error { background: var(--danger); color: #fff; }
       main { max-width: 1200px; min-height: calc(100vh - 130px); margin: 0 auto; padding: var(--sp-4) var(--sp-4) var(--sp-7); }
       fb-month-nav { margin-bottom: var(--sp-4); }
       main.slim { max-width: 760px; }
@@ -232,14 +224,8 @@ export class FamilyBudgetPanel extends LitElement {
   private noticeBar() {
     const { notice } = this.store;
     if (!notice) return nothing;
-    const undo = () => {
-      this.store.tell();
-      void this.store.attempt(notice.undo!);
-    };
     return html`<div popover="manual" class="notice ${notice.error ? "notice--error" : ""}" role=${notice.error ? "alert" : "status"}>
-      <span>${notice.text}</span>
-      ${notice.undo ? html`<button type="button" class="undo" @click=${undo}>${this.t("common.undo")}</button>` : nothing}
-      <button type="button" aria-label=${this.t("common.close")} @click=${() => this.store.tell()}>${icon(mdiClose)}</button>
+      ${noticeContent(this.store, this.t)}
     </div>`;
   }
 

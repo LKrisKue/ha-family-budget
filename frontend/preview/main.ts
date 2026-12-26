@@ -1,5 +1,6 @@
 /* Panel without Home Assistant, with invented data. ?fresh = first start, ?denied, ?three = three people, ?dark */
 import "../src/panel/index.ts";
+import "../src/card/index.ts";
 import { monthOf } from "../src/lib/dates.ts";
 import type { Budget, BudgetEvent, Collection, HomeAssistant, Income, Row, Settlement } from "../src/shared/types.ts";
 
@@ -113,7 +114,18 @@ const hass: HomeAssistant = {
     return { counts, people: backup?.people.map((p) => p.name), first_month: month, last_month: month } as T;
   },
 };
+let reminders = { recipients: [] as string[], days: 14 };
+commands.reminders = () => ({ ...reminders, options: ["Handy Alex", "Handy Robin"].map((name, i) => ({ action: `notify.p${i}`, name })) });
+commands["reminders/set"] = ({ recipients, days }) => void (reminders = { recipients, days });
+commands["reminders/test"] = () => undefined;
+
 const panel = document.createElement("family-budget-panel") as HTMLElement & { hass?: HomeAssistant; narrow?: boolean };
 panel.hass = hass;
 panel.narrow = innerWidth < 870;
-document.body.append(panel);
+if (query.has("card")) {
+  const card = document.createElement("family-budget-card") as HTMLElement & { hass?: HomeAssistant; setConfig(c: object): void };
+  card.setConfig({ type: "custom:family-budget-card" });
+  card.hass = hass;
+  card.style.cssText = "max-width:420px;margin:16px auto;background:var(--card-background-color)";
+  document.body.append(card);
+} else document.body.append(panel);

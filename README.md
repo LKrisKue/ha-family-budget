@@ -15,7 +15,8 @@ Gemeinsame Haushaltskosten **fair nach Einkommen** teilen – lokal in Home Assi
 | Einnahmen: je Monat und Person, auf Folgemonate übertragen, Vorjahr übernehmen | fertig |
 | Analysen: Ausgaben nach Kategorie, Person und Ort, Vergleich mit den Vormonaten, Jahresverlauf | fertig |
 | Einstellungen: Haushalt, Rechenweise, Personen, Kategorien, CSV-Export | fertig |
-| Dashboard-Karte zum schnellen Buchen, Hinweise auf Kündigungsfristen | geplant |
+| Dashboard-Karte zum schnellen Buchen | fertig |
+| Hinweise auf Kündigungsfristen aufs Handy | fertig |
 
 Eine Sicherung ersetzt beim Übernehmen alles, was hier erfasst wurde. Beide Apps also nicht parallel führen.
 
@@ -48,6 +49,26 @@ Eine Sicherung ersetzt beim Übernehmen alles, was hier erfasst wurde. Beide App
 - Fälligkeiten am Monatsende bleiben am Monatsende: Aus dem 31.08. wird halbjährlich der 28.02.
 - Kategorien für Rücklagen und Sparen zählen nicht zu den gemeinsamen Kosten.
 
+## Dashboard-Karte
+
+**Dashboard bearbeiten → Karte hinzufügen → „Budget: Schnell buchen“**, oder als YAML:
+
+```yaml
+type: custom:family-budget-card
+title: Einkauf buchen     # optional
+show_settlement: false    # optional: Ausgleich des Monats ausblenden
+```
+
+Für nicht freigegebene Benutzer blendet sich die Karte aus, sie darf also auch auf gemeinsamen Dashboards liegen.
+
+## Hinweise auf Kündigungsfristen
+
+Unter **Budget → Einstellungen** Empfänger und Vorlauf (7, 14, 30 oder 60 Tage) wählen. Gegen 9 Uhr geht eine
+Nachricht ans Handy, wenn eine Frist in den Vorlauf kommt, und eine letzte drei Tage vorher. Sie nennt den Vertrag und
+den Termin, keine Beträge. Voraussetzung ist eine Kündigungsfrist am Vertrag und ein Verlängerungstermin (bei
+periodischen Ausgaben ersatzweise die Fälligkeit). Wer einen Vertrag über „Läuft bis“ beendet hat, wird nicht mehr
+erinnert. Die Einstellung bleibt bei einem Import erhalten.
+
 ## Analysen
 
 - Ausgaben je Kategorie und Ort sind nach Person aufgeteilt; antippen zeigt die genauen Beträge und führt zu den
@@ -73,9 +94,11 @@ Sicherungen mit deutschen Schlüsseln werden gelesen.
   `websocket.py` prüft den Zugriff; `logic/backup.py` liest und prüft Sicherungen, ohne Home Assistant.
 - Jede Änderung geht über `BudgetStore._apply` auf die Platte und an alle offenen Panels; Eingaben und Import
   werden mit denselben Regeln (`read_fields`) geprüft.
-- `frontend` – Panel in **Lit + TypeScript**, Rechenlogik in `src/lib/calculations.ts`. `npm run check` =
+- `reminders.py` verschickt die Hinweise. Fristen rechnen Python (`logic/deadlines.py`) und TypeScript gleich, beide
+  prüfen gegen `tests/fixtures/deadlines.json`.
+- `frontend` – Panel und Karte in **Lit + TypeScript**, Rechenlogik in `src/lib/calculations.ts`. `npm run check` =
   Typprüfung, Tests, Build nach `custom_components/family_budget/frontend/` (gehört ins Repository).
 - `node preview/build.mjs`, dann `preview/dist` über einen kleinen Webserver öffnen: Panel mit erfundenen Daten
-  (`?fresh`, `?denied`, `?three`, `?year`, `?dark`, `?en`).
+  (`?fresh`, `?denied`, `?three`, `?year`, `?card`, `?dark`, `?en`).
 - Tests: `python -m pytest` und `npm test` in `frontend`.
 - Version in `manifest.json` und `const.py` erhöhen; die Pipeline legt das Release automatisch an.

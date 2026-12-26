@@ -1,4 +1,4 @@
-/* Builds the panel into custom_components/family_budget/frontend/.
+/* Builds panel and card into custom_components/family_budget/frontend/.
  * The results belong in the repository: the Marketplace (HACS) downloads them unchanged.
  * The version comes from manifest.json. */
 import { readFileSync } from "node:fs";
@@ -11,7 +11,7 @@ const { version } = JSON.parse(readFileSync(here(`${component}/manifest.json`), 
 
 const options = {
   absWorkingDir: here("."),
-  entryPoints: { "family-budget-panel": "src/panel/index.ts" },
+  entryPoints: { "family-budget-panel": "src/panel/index.ts", "family-budget-card": "src/card/index.ts" },
   outdir: here(`${component}/frontend`),
   bundle: true,
   format: "esm",

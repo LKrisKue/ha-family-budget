@@ -1,5 +1,5 @@
 import type { Budget, Kind, MonthlyExpense, PeriodicExpense, Person } from "../shared/types.ts";
-import { addMonths, monthOf, parseDay, startOfDay } from "./dates.ts";
+import { addMonths, monthOf, parseDay, startOfDay, toDate } from "./dates.ts";
 
 // ─── Contracts and due dates ───────────────────────────────────────────────
 
@@ -36,10 +36,10 @@ type Cancellable = Pick<MonthlyExpense, "notice_period_days" | "renewal_date" | 
 /**
  * Until when must it be cancelled? Counted back from the renewal date (repeated every year);
  * without one, periodic expenses use the next due date.
+ * The reminders use the same rules in Python: custom_components/family_budget/logic/deadlines.py
  */
 export const cancellationDeadline = (r: Cancellable, since: Date): { deadline: Date; renewal: Date } | null => {
   if (!r.notice_period_days) return null;
-  if (r.valid_until && addMonths(parseDay(r.valid_until), 0) < startOfDay(since)) return null;
   let renewal: Date;
   if (r.renewal_date) {
     const first = addMonths(parseDay(r.renewal_date), 0);
@@ -48,6 +48,8 @@ export const cancellationDeadline = (r: Cancellable, since: Date): { deadline: D
   } else if (r.interval_months && r.due_date) {
     renewal = nextDueDate({ due_date: r.due_date, interval_months: r.interval_months }, since);
   } else return null;
+  // Already ends before it would renew: nothing left to cancel
+  if (r.valid_until && toDate(r.valid_until) <= renewal) return null;
   const deadline = new Date(renewal);
   deadline.setDate(deadline.getDate() - r.notice_period_days);
   return { deadline, renewal };

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   addUp, applies, calculate, cancellationDeadline, dueInMonth, nextDueDate, sum, transfers, upcomingPayments,
@@ -57,6 +58,14 @@ describe("contracts", () => {
     assert.equal(iso(cancellationDeadline(monthly({ notice_period_days: 30, renewal_date: "2020-03-31" }), today)!.renewal), "2027-03-31");
     assert.equal(iso(cancellationDeadline(monthly({ notice_period_days: 30, renewal_date: "2030-03-31" }), today)!.renewal), "2030-03-31");
     assert.equal(cancellationDeadline(monthly({ notice_period_days: 30, valid_until: "2020-01-01", renewal_date: "2027-01-01" }), today), null);
+  });
+  it("agrees with the reminders sent by the integration", () => {
+    const cases = JSON.parse(readFileSync(new URL("../../tests/fixtures/deadlines.json", import.meta.url), "utf8"));
+    for (const { expense, today, deadline } of cases) {
+      const [year, month, day] = today.split("-").map(Number);
+      const found = cancellationDeadline(expense, new Date(year, month - 1, day));
+      assert.equal(found && iso(found.deadline), deadline, JSON.stringify(expense));
+    }
   });
   it("lists payments of the next two weeks, but not of ended contracts", () => {
     const data = budget({ periodic_expenses: [

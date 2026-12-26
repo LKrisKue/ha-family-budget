@@ -40,12 +40,18 @@ class BudgetStore:
     """Holds and saves all data of one household."""
 
     def __init__(self, hass: HomeAssistant, entry_id: str, name: str, users: Iterable[str] = ()) -> None:
+        self.hass = hass
         # private: file readable by Home Assistant's own system user only
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}", private=True)
         self._listeners: set[Listener] = set()
         self._users = frozenset(users)
         self.household: dict[str, Any] = {"name": name, "mode": "accrual", "variable_enabled": False}
         self.data: dict[str, dict[str, dict[str, Any]]] = {c: {} for c in COLLECTIONS}
+        # Notify actions that are told about cancellation deadlines, and how many days ahead.
+        # Belongs to this Home Assistant, not to the household: neither exported nor replaced by an import.
+        self.reminders: Row = {"recipients": [], "days": 14}
+        # Expense id → deadline it was last reminded of
+        self.reminded: dict[str, Row] = {}
 
     # ─── Access ────────────────────────────────────────────────────────────
 
@@ -65,11 +71,18 @@ class BudgetStore:
         if not stored:
             return
         self.household = {**self.household, **stored.get("household", {})}
+        self.reminders = {**self.reminders, **stored.get("reminders", {})}
+        self.reminded = dict(stored.get("reminded", {}))
         for collection in COLLECTIONS:
             self.data[collection] = dict(stored.get(collection, {}))
 
     def _serialize(self) -> dict[str, Any]:
-        return {"household": self.household, **self.data}
+        return {
+            "household": self.household,
+            "reminders": self.reminders,
+            "reminded": self.reminded,
+            **self.data,
+        }
 
     async def async_save(self) -> None:
         await self._store.async_save(self._serialize())
@@ -174,6 +187,20 @@ class BudgetStore:
 
     def snapshot(self) -> dict[str, Any]:
         return {"household": self.household, **{c: list(rows.values()) for c, rows in self.data.items()}}
+
+    # ─── Reminders ─────────────────────────────────────────────────────────
+
+    @callback
+    def async_set_reminders(self, recipients: list[str], days: int) -> None:
+        self.reminders = {"recipients": recipients, "days": days}
+        self._store.async_delay_save(self._serialize, SAVE_DELAY)
+
+    @callback
+    def async_mark_reminded(self, marks: dict[str, Row]) -> None:
+        # Contracts that are gone are forgotten along the way
+        known = {**self.data["monthly_expenses"], **self.data["periodic_expenses"]}
+        self.reminded = {key: mark for key, mark in {**self.reminded, **marks}.items() if key in known}
+        self._store.async_delay_save(self._serialize, SAVE_DELAY)
 
     # ─── People, categories, household ─────────────────────────────────────
 

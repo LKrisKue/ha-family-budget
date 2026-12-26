@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "family_budget"
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 STORAGE_VERSION = 1
 
@@ -14,6 +14,12 @@ PANEL_URL = f"{STATIC_URL}/family-budget-panel.js"
 
 # Entry option: ids of the Home Assistant users who may see and change the budget
 CONF_USERS = "users"
+
+CARD_URL = f"{STATIC_URL}/family-budget-card.js"
+
+# Local time of the daily look at the cancellation deadlines
+REMINDER_HOUR = 9
+REMINDER_DAYS = (7, 14, 30, 60)
 
 MAX_NAME = 80
 MAX_PEOPLE = 10

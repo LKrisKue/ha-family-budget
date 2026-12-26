@@ -1,4 +1,4 @@
-import { css, html, nothing } from "lit";
+import { css, html, nothing, type PropertyValues } from "lit";
 import { property, query, state } from "lit/decorators.js";
 import { categoriesByUse, categoryProgress, placesByUse } from "../lib/bookings.ts";
 import { isoDay } from "../lib/dates.ts";
@@ -30,6 +30,8 @@ type Draft = Omit<VariableExpense, "id" | "created_at" | "amount"> & { amount: s
 /** New booking or changes to one. Fires "done" when the sheet may close. */
 export class BookingForm extends ViewElement {
   @property({ attribute: false }) entry?: VariableExpense;
+  /** For the dashboard card: only what every booking needs, the rest folded away; never takes the focus */
+  @property({ type: Boolean }) compact = false;
   @state() private draft!: Draft;
   @state() private busy = false;
   @query("#amount") private amountInput!: HTMLInputElement;
@@ -39,6 +41,8 @@ export class BookingForm extends ViewElement {
     css`
       form { display: flex; flex-direction: column; gap: var(--sp-4); }
       #amount { min-height: 60px; font-size: 1.75rem; font-weight: 600; }
+      summary { width: fit-content; padding: var(--sp-1) 0; color: var(--ink-soft); font-weight: 600; cursor: pointer; }
+      details .stack { padding-top: var(--sp-3); }
       .bar { position: relative; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
       .bar i { display: block; height: 100%; background: var(--accent); }
       .bar i.over { background: var(--danger); }
@@ -55,8 +59,9 @@ export class BookingForm extends ViewElement {
       ? { ...this.entry, amount: this.format.decimal(this.entry.amount) }
       : {
           amount: "",
-          // Another month on screen: book there, not into today's month
-          date: today.startsWith(month) ? today : `${month}-01`,
+          // Another month on screen: book there, not into today's month.
+          // The card may stay open for days, so there an empty date means "the day it is booked".
+          date: this.compact ? "" : today.startsWith(month) ? today : `${month}-01`,
           category_id: categoriesByUse(data.expense_categories, data.variable_expenses)[0]?.id ?? "",
           person_id: payer.id,
           kind: "shared",
@@ -66,7 +71,18 @@ export class BookingForm extends ViewElement {
   }
 
   firstUpdated(): void {
-    this.amountInput.focus();
+    if (!this.compact) this.amountInput.focus();
+  }
+
+  protected willUpdate(_: PropertyValues): void {
+    // Person or category may be deleted while the form is open
+    const { people, expense_categories: categories } = this.store.data!;
+    if (!people.some((p) => p.id === this.draft.person_id)) this.set({ person_id: people[0].id });
+    if (!categories.some((c) => c.id === this.draft.category_id)) this.set({ category_id: categories[0]?.id ?? "" });
+  }
+
+  private get date(): string {
+    return this.draft.date || isoDay(new Date());
   }
 
   private set(change: Partial<Draft>): void {
@@ -76,14 +92,15 @@ export class BookingForm extends ViewElement {
   private async submit(more: boolean): Promise<void> {
     const { store, draft, format, t } = this;
     const amount = parseAmount(draft.amount);
-    if (!amount || !draft.date) {
+    const date = this.compact ? this.date : draft.date;
+    if (!amount || !date) {
       if (!amount) this.amountInput.focus();
       return;
     }
     this.busy = true;
     let saved: VariableExpense | undefined;
     const ok = await store.attempt(async () => {
-      saved = await store.save("variable_expenses", { ...draft, amount });
+      saved = await store.save("variable_expenses", { ...draft, date, amount });
     });
     this.busy = false;
     if (!ok) return;
@@ -96,8 +113,9 @@ export class BookingForm extends ViewElement {
       });
     }
     // Show the month it was booked in, otherwise it seems to have vanished
-    store.showMonth(draft.date.slice(0, 7));
-    if (more) {
+    store.showMonth(date.slice(0, 7));
+    if (this.compact) this.set({ amount: "", note: null, place: null, date: "" });
+    else if (more) {
       this.set({ amount: "", note: null });
       await this.updateComplete;
       this.amountInput.focus();
@@ -106,8 +124,8 @@ export class BookingForm extends ViewElement {
 
   private progress() {
     const { draft, format, t } = this;
-    if (this.entry || !draft.date) return nothing;
-    const month = draft.date.slice(0, 7);
+    if (this.entry) return nothing;
+    const month = this.date.slice(0, 7);
     const { spent, average } = categoryProgress(this.store.data!.variable_expenses, draft.category_id, month);
     if (!spent && !average) return nothing;
     const name = this.store.data!.expense_categories.find((c) => c.id === draft.category_id)?.name ?? "";
@@ -128,6 +146,27 @@ export class BookingForm extends ViewElement {
     const chip = (label: string, pressed: boolean, pick: () => void) =>
       html`<button type="button" class="chip" aria-pressed=${pressed ? "true" : "false"} @click=${pick}>${label}</button>`;
     const value = (e: Event) => (e.target as HTMLInputElement | HTMLSelectElement).value;
+    const details = html`<div class="group" role="group" aria-labelledby="l-kind">
+        <span class="label" id="l-kind">${t("field.kind")}</span>
+        <div class="chips">${(["shared", "own"] as Kind[]).map((k) => chip(t(`kind.${k}`), k === draft.kind, () => this.set({ kind: k })))}</div>
+      </div>
+      <div class="group" role="group" aria-labelledby="l-place">
+        <span class="label" id="l-place">${t("field.place")}</span>
+        ${places.length
+          ? html`<div class="chips">${places.slice(0, CHIPS).map((p) => chip(p, p === draft.place, () => this.set({ place: p === draft.place ? null : p })))}</div>`
+          : nothing}
+        <input class="input" maxlength="200" list="places" autocomplete="off" aria-labelledby="l-place" placeholder=${t("field.place_example")}
+          .value=${draft.place ?? ""} @input=${(e: Event) => this.set({ place: value(e) })} />
+        <datalist id="places">${places.map((p) => html`<option value=${p}></option>`)}</datalist>
+      </div>
+      <div class="fields">
+        <label class="field">${t("field.date")}
+          <input class="input" type="date" required .value=${this.compact ? this.date : draft.date} @input=${(e: Event) => this.set({ date: value(e) })} />
+        </label>
+        <label class="field">${t("field.note")}
+          <input class="input" maxlength="200" autocomplete="off" .value=${draft.note ?? ""} @input=${(e: Event) => this.set({ note: value(e) })} />
+        </label>
+      </div>`;
     return html`<form @submit=${(e: Event) => (e.preventDefault(), void this.submit(false))}>
       <label class="field">${t("field.amount")}
         <input id="amount" class="input input--amount" inputmode="decimal" autocomplete="off" placeholder=${this.format.decimal(0)}
@@ -149,30 +188,10 @@ export class BookingForm extends ViewElement {
         <span class="label" id="l-payer">${t("field.payer")}</span>
         <div class="chips">${data.people.map((p) => chip(p.name, p.id === draft.person_id, () => this.set({ person_id: p.id })))}</div>
       </div>
-      <div class="group" role="group" aria-labelledby="l-kind">
-        <span class="label" id="l-kind">${t("field.kind")}</span>
-        <div class="chips">${(["shared", "own"] as Kind[]).map((k) => chip(t(`kind.${k}`), k === draft.kind, () => this.set({ kind: k })))}</div>
-      </div>
-      <div class="group" role="group" aria-labelledby="l-place">
-        <span class="label" id="l-place">${t("field.place")}</span>
-        ${places.length
-          ? html`<div class="chips">${places.slice(0, CHIPS).map((p) => chip(p, p === draft.place, () => this.set({ place: p === draft.place ? null : p })))}</div>`
-          : nothing}
-        <input class="input" maxlength="200" list="places" autocomplete="off" aria-labelledby="l-place" placeholder=${t("field.place_example")}
-          .value=${draft.place ?? ""} @input=${(e: Event) => this.set({ place: value(e) })} />
-        <datalist id="places">${places.map((p) => html`<option value=${p}></option>`)}</datalist>
-      </div>
-      <div class="fields">
-        <label class="field">${t("field.date")}
-          <input class="input" type="date" required .value=${draft.date} @input=${(e: Event) => this.set({ date: value(e) })} />
-        </label>
-        <label class="field">${t("field.note")}
-          <input class="input" maxlength="200" autocomplete="off" .value=${draft.note ?? ""} @input=${(e: Event) => this.set({ note: value(e) })} />
-        </label>
-      </div>
+      ${this.compact ? html`<details><summary>${t("booking.more")}</summary><div class="stack">${details}</div></details>` : details}
       <div class="btn-row">
         <button class="btn btn--primary" ?disabled=${this.busy}>${t(this.entry ? "common.save" : "booking.book")}</button>
-        ${this.entry ? nothing : html`<button type="button" class="btn" ?disabled=${this.busy} @click=${() => this.submit(true)}>${t("booking.book_more")}</button>`}
+        ${this.entry || this.compact ? nothing : html`<button type="button" class="btn" ?disabled=${this.busy} @click=${() => this.submit(true)}>${t("booking.book_more")}</button>`}
       </div>
     </form>`;
   }
