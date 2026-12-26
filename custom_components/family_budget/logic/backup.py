@@ -168,6 +168,21 @@ def _choice(options: tuple[str, ...]) -> Callable[[Any], str]:
     return read
 
 
+MAX_CHANGES = 200
+
+
+def _changes(value: Any) -> list[Row]:
+    """Later amounts of a contract: from which month (stored as its first day) which amount applies, oldest first."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > MAX_CHANGES or not all(isinstance(c, dict) for c in value):
+        raise ValueError("Liste von Betragsänderungen erwartet")
+    changes = sorted(({"from": _month(c.get("from")), "amount": _number(c.get("amount"))} for c in value), key=lambda c: c["from"])
+    if len({c["from"] for c in changes}) != len(changes):
+        raise ValueError("zwei Beträge für denselben Monat")
+    return changes
+
+
 def _optional(read: Callable[[Any], Any]) -> Callable[[Any], Any]:
     return lambda value: None if value is None or value == "" else read(value)
 
@@ -177,7 +192,9 @@ _CONTRACT = {
     "person_id": _text,
     "description": _text,
     "kind": _choice(KINDS),
+    # The first amount; later ones are in changes
     "amount": _number,
+    "changes": _changes,
     "valid_from": _optional(_day),
     "valid_until": _optional(_day),
     "notice_period_days": _optional(_integer(0, 730)),

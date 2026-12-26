@@ -26,6 +26,12 @@ export interface IncomeCategory {
   name: string;
 }
 
+/** From this month on (YYYY-MM-01) the contract costs this much */
+export interface AmountChange {
+  from: string;
+  amount: number;
+}
+
 /** Monthly contract; dates are YYYY-MM-DD */
 export interface MonthlyExpense {
   id: string;
@@ -33,7 +39,10 @@ export interface MonthlyExpense {
   person_id: string;
   description: string;
   kind: Kind;
+  /** The first amount. What applies in a month: amountIn() in lib/prices.ts */
   amount: number;
+  /** Later amounts, oldest first */
+  changes: AmountChange[];
   valid_from: string | null;
   valid_until: string | null;
   notice_period_days: number | null;

@@ -1,6 +1,7 @@
 import type { Budget } from "../shared/types.ts";
 import { nextDueDate } from "./calculations.ts";
-import { isoDay } from "./dates.ts";
+import { isoDay, monthOf } from "./dates.ts";
+import { amountIn } from "./prices.ts";
 
 type Cell = string | number | null;
 
@@ -41,13 +42,16 @@ export const csvRows = (data: Budget, kind: CsvKind, text: Text, today: Date): C
         .map((r) => [r.date, category(r.category_id), r.place, person(r.person_id), text(`kind.${r.kind}`), r.amount, r.note]),
     ];
   }
-  const common = (r: Budget["monthly_expenses"][number]) => [r.description, category(r.category_id), person(r.person_id), text(`kind.${r.kind}`), r.amount];
-  const period = (r: Budget["monthly_expenses"][number]) => [r.valid_from, r.valid_until, r.notice_period_days, r.renewal_date];
+  const now = (r: Budget["monthly_expenses"][number]) => amountIn(r, monthOf(today));
+  const common = (r: Budget["monthly_expenses"][number]) => [r.description, category(r.category_id), person(r.person_id), text(`kind.${r.kind}`), now(r)];
+  // "80.00, 2026-03: 95.00"
+  const prices = (r: Budget["monthly_expenses"][number]) => [r.amount.toFixed(2), ...r.changes.map((c) => `${c.from.slice(0, 7)}: ${c.amount.toFixed(2)}`)].join(", ");
+  const period = (r: Budget["monthly_expenses"][number]) => [r.valid_from, r.valid_until, r.notice_period_days, r.renewal_date, r.changes.length ? prices(r) : null];
   return [
-    head("type", "description", "category", "person", "kind", "amount", "interval", "due", "per_month", "valid_from", "valid_until", "notice", "renewal"),
-    ...data.monthly_expenses.map((r) => [text("csv.monthly"), ...common(r), 1, null, r.amount, ...period(r)]),
+    head("type", "description", "category", "person", "kind", "amount", "interval", "due", "per_month", "valid_from", "valid_until", "notice", "renewal", "changes"),
+    ...data.monthly_expenses.map((r) => [text("csv.monthly"), ...common(r), 1, null, now(r), ...period(r)]),
     ...data.periodic_expenses.map((r) => [
-      text("csv.periodic"), ...common(r), r.interval_months, isoDay(nextDueDate(r, today)), cents(r.amount / r.interval_months), ...period(r),
+      text("csv.periodic"), ...common(r), r.interval_months, isoDay(nextDueDate(r, today)), cents(now(r) / r.interval_months), ...period(r),
     ]),
   ];
 };

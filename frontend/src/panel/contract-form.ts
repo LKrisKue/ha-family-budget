@@ -1,8 +1,12 @@
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
+import { live } from "lit/directives/live.js";
 import { cancellationDeadline } from "../lib/calculations.ts";
+import { shiftMonth } from "../lib/dates.ts";
 import { parseAmount } from "../lib/format.ts";
+import { amountIn, changeFrom, correctIn, inForceSince, withoutChange, type Prices } from "../lib/prices.ts";
 import type { TextKey } from "../shared/i18n.ts";
+import { icon, mdiDelete } from "../shared/icons.ts";
 import type { Contract, Kind } from "../shared/types.ts";
 import { base } from "../styles/base.ts";
 import { ViewElement } from "./view-element.ts";
@@ -10,6 +14,9 @@ import { ViewElement } from "./view-element.ts";
 export type ContractType = "monthly_expenses" | "periodic_expenses";
 
 const INTERVALS = [1, 2, 3, 6, 12, 24];
+/** Months offered for a new amount, seen from the month on screen */
+const MONTHS_BACK = 24;
+const MONTHS_AHEAD = 12;
 const NOTICE_DAYS = [14, 28, 30, 42, 60, 90, 180];
 
 export const intervalKey = (months: number): TextKey =>
@@ -22,6 +29,7 @@ interface Draft {
   category_id: string;
   person_id: string;
   kind: Kind;
+  /** The amount as typed: what applies in the month on screen */
   amount: string;
   valid_from: string | null;
   valid_until: string | null;
@@ -36,16 +44,32 @@ export class ContractForm extends ViewElement {
   @property() type: ContractType = "monthly_expenses";
   @property({ attribute: false }) entry?: Contract;
   @state() private draft!: Draft;
+  /** Amounts over time, without what is being typed */
+  @state() private prices: Prices = { amount: 0, changes: [] };
+  /** Month from which the typed amount applies; empty means it corrects the present one */
+  @state() private from = "";
   @state() private busy = false;
 
-  static styles = [base, css`form { display: flex; flex-direction: column; gap: var(--sp-4); }`];
+  static styles = [
+    base,
+    css`
+      form { display: flex; flex-direction: column; gap: var(--sp-4); }
+      .price { padding: var(--sp-4); border: 1px solid var(--accent); border-radius: var(--r-field); }
+      .option { display: grid; grid-template-columns: auto 1fr; gap: var(--sp-3); align-items: start; cursor: pointer; }
+      .option input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--accent); }
+      .option .soft { display: block; }
+      .option .input { margin: var(--sp-1) 0; }
+      .history li { display: grid; grid-template-columns: 1fr auto 44px; align-items: center; gap: var(--sp-2); min-height: 44px; }
+      .history li + li { border-top: 1px solid var(--border); }
+    `,
+  ];
 
   connectedCallback(): void {
     super.connectedCallback();
     const data = this.store.data!;
     const periodic = { interval_months: 12, due_date: `${this.store.month}-01` };
     this.draft = this.entry
-      ? { ...periodic, ...this.entry, amount: this.format.decimal(this.entry.amount) }
+      ? { ...periodic, ...this.entry, amount: this.format.decimal(amountIn(this.entry, this.store.month)) }
       : {
           ...periodic,
           description: "",
@@ -58,6 +82,81 @@ export class ContractForm extends ViewElement {
           notice_period_days: null,
           renewal_date: null,
         };
+    if (!this.entry) return;
+    this.prices = { amount: this.entry.amount, changes: this.entry.changes };
+    this.from = this.months.includes(this.store.month) ? this.store.month : "";
+  }
+
+  // ─── Amounts over time ───────────────────────────────────────────────────
+
+  /** Months a new amount can start in. In the first month of a contract there is nothing before it to keep. */
+  private get months(): string[] {
+    const { valid_from: first, valid_until: last } = this.draft;
+    return Array.from({ length: MONTHS_BACK + MONTHS_AHEAD + 1 }, (_, i) => shiftMonth(this.store.month, i - MONTHS_BACK)).filter(
+      (key) => (!first || key > first.slice(0, 7)) && (!last || key <= last.slice(0, 7))
+    );
+  }
+
+  private get amountChanged(): boolean {
+    return !!this.entry && parseAmount(this.draft.amount) !== amountIn(this.prices, this.store.month);
+  }
+
+  /** The amounts to be saved */
+  private get newPrices(): Prices {
+    const amount = parseAmount(this.draft.amount);
+    if (!this.entry) return { amount, changes: [] };
+    if (!this.amountChanged) return this.prices;
+    // The choice may have become impossible by changing the contract's period
+    return this.from && this.months.includes(this.from)
+      ? changeFrom(this.prices, this.from, amount)
+      : correctIn(this.prices, this.store.month, amount);
+  }
+
+  private priceChoice() {
+    if (!this.amountChanged || !parseAmount(this.draft.amount)) return nothing;
+    const { t, format, months } = this;
+    const since = inForceSince(this.prices, this.store.month);
+    const from = months.includes(this.from) ? this.from : "";
+    const month = months.includes(this.store.month) ? this.store.month : months.at(-1);
+    return html`<div class="group price" role="radiogroup" aria-labelledby="price">
+      <span class="label" id="price">${t("price.question")}</span>
+      ${month
+        ? html`<label class="option"><input type="radio" name="price" .checked=${live(!!from)} @change=${() => (this.from = month)} />
+            <span>${t("price.from")}
+              <select class="input" aria-label=${t("price.from")} @change=${(e: Event) => (this.from = (e.target as HTMLSelectElement).value)}>
+                ${months.map((key) => html`<option value=${key} .selected=${key === (from || month)}>${format.month(key)}</option>`)}
+              </select>
+              <span class="soft small">${t("price.from_help")}</span></span></label>`
+        : nothing}
+      <label class="option"><input type="radio" name="price" .checked=${live(!from)} @change=${() => (this.from = "")} />
+        <span>${t("price.correct")}
+          <span class="soft small">${since ? t("price.correct_since", { month: format.month(since) }) : t("price.correct_all")}</span></span></label>
+    </div>`;
+  }
+
+  /** All amounts so far; a change can be taken back */
+  private history() {
+    const { t, format, prices } = this;
+    if (!prices.changes.length) return nothing;
+    const remove = (from: string) => {
+      const untouched = !this.amountChanged;
+      this.prices = withoutChange(prices, from);
+      if (untouched) this.set({ amount: format.decimal(amountIn(this.prices, this.store.month)) });
+    };
+    return html`<div class="group">
+      <span class="label">${t("price.history")}</span>
+      <ul class="history">
+        <li><span>${t("price.first")}</span><span class="num">${format.money(prices.amount)}</span><span></span></li>
+        ${prices.changes.map((c, i) => {
+          const before = i ? prices.changes[i - 1].amount : prices.amount;
+          const month = format.month(c.from.slice(0, 7));
+          return html`<li><span>${t("price.since", { month })}
+              ${before ? html`<span class="soft small">${c.amount > before ? "+" : "−"}${format.percent(Math.abs(c.amount / before - 1))}</span>` : nothing}</span>
+            <span class="num">${format.money(c.amount)}</span>
+            <button type="button" class="icon-btn icon-btn--quiet" aria-label=${t("price.remove", { month })} @click=${() => remove(c.from)}>${icon(mdiDelete)}</button></li>`;
+        })}
+      </ul>
+    </div>`;
   }
 
   private get categories() {
@@ -77,7 +176,7 @@ export class ContractForm extends ViewElement {
     e.preventDefault();
     if (!this.periodOk) return;
     const { interval_months, due_date, ...common } = this.draft;
-    const item = { ...common, description: common.description.trim(), amount: parseAmount(common.amount) };
+    const item = { ...common, description: common.description.trim(), ...this.newPrices };
     this.busy = true;
     const ok = await this.store.attempt(() =>
       this.type === "periodic_expenses"
@@ -149,6 +248,7 @@ export class ContractForm extends ViewElement {
               </label>`
           : nothing}
       </div>
+      ${this.priceChoice()}${this.history()}
       ${periodic && parseAmount(draft.amount)
         ? html`<p class="soft">${t("contract.provision", { amount: this.format.money(parseAmount(draft.amount) / draft.interval_months) })}</p>`
         : nothing}

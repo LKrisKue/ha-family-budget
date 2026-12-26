@@ -96,3 +96,41 @@ async def test_changes_survive_reload(hass, entry, client) -> None:
     before = entry.runtime_data.snapshot()
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.runtime_data.snapshot() == before
+
+
+async def test_amount_changes(hass, entry, client, hass_storage) -> None:
+    rows = entry.runtime_data.data["monthly_expenses"]
+    assert rows["m1"]["changes"] == []  # the backup is from before
+    changes = [{"from": "2026-07-15", "amount": "950"}, {"from": "2026-03-01", "amount": 920.004}]
+    stored = [{"from": "2026-03-01", "amount": 920.0}, {"from": "2026-07-01", "amount": 950.0}]
+    reply, _ = await _call(client, "save", collection="monthly_expenses", item={**rows["m1"], "changes": changes})
+    assert reply["result"]["changes"] == stored
+
+    for wrong in (
+        [{"from": "2026-03-01", "amount": -1}],
+        [{"from": "x", "amount": 1}],
+        [{"from": "2026-03-01", "amount": 1}, {"from": "2026-03-20", "amount": 2}],
+        "x",
+        [1],
+    ):
+        reply, _ = await _call(client, "save", collection="monthly_expenses", item={**rows["m1"], "changes": wrong})
+        assert reply["error"]["code"] == "invalid"
+
+    # Saved by a panel that does not know changes yet
+    old_panel = {k: v for k, v in rows["m1"].items() if k != "changes"}
+    await _call(client, "save", collection="monthly_expenses", item={**old_panel, "description": "Kaltmiete"})
+    assert (rows["m1"]["description"], rows["m1"]["changes"]) == ("Kaltmiete", stored)
+
+    snapshot = entry.runtime_data.snapshot()
+    assert (await _call(client, "import", backup={"format": 2, **snapshot}, replace=True))[0]["success"]
+    assert entry.runtime_data.snapshot() == snapshot
+
+
+async def test_contracts_from_before_the_update_load(hass, entry, client, hass_storage) -> None:
+    await hass.config_entries.async_unload(entry.entry_id)
+    data = hass_storage[f"family_budget.{entry.entry_id}"]["data"]
+    for collection in ("monthly_expenses", "periodic_expenses"):
+        for row in data[collection].values():
+            del row["changes"]
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.runtime_data.data["monthly_expenses"]["m1"]["changes"] == []

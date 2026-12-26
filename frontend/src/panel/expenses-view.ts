@@ -3,6 +3,7 @@ import { property, state } from "lit/decorators.js";
 import { byNewest, groupByDay } from "../lib/bookings.ts";
 import { cancellationDeadline, nextDueDate, status } from "../lib/calculations.ts";
 import { lastDayOf, toDate } from "../lib/dates.ts";
+import { amountIn } from "../lib/prices.ts";
 import { personColor } from "../lib/persons.ts";
 import type { TextKey } from "../shared/i18n.ts";
 import { icon, mdiDelete, mdiPlus } from "../shared/icons.ts";
@@ -28,7 +29,7 @@ type Open =
   | { sheet: "booking"; entry?: VariableExpense };
 
 const isPeriodic = (r: Contract): r is PeriodicExpense => "interval_months" in r;
-const perMonth = (r: Contract): number => (isPeriodic(r) ? r.amount / r.interval_months : r.amount);
+const perMonth = (r: Contract, month: string): number => amountIn(r, month) / (isPeriodic(r) ? r.interval_months : 1);
 
 export class ExpensesView extends ViewElement {
   /** Coming from the statistics: start with the entries of this category */
@@ -107,7 +108,7 @@ export class ExpensesView extends ViewElement {
     const today = new Date();
     const compare: Record<keyof typeof SORTS, (a: Contract, b: Contract) => number> = {
       description: (a, b) => a.description.localeCompare(b.description),
-      amount: (a, b) => b.amount - a.amount,
+      amount: (a, b) => amountIn(b, this.store.month) - amountIn(a, this.store.month),
       category: (a, b) => this.categoryName(a.category_id).localeCompare(this.categoryName(b.category_id)),
       due: (a, b) =>
         isPeriodic(a) && isPeriodic(b) ? nextDueDate(a, today).getTime() - nextDueDate(b, today).getTime() : 0,
@@ -170,18 +171,20 @@ export class ExpensesView extends ViewElement {
     const { t, format } = this;
     const today = new Date();
     const deadline = status(r, this.store.month) === "active" ? cancellationDeadline(r, today) : null;
+    const next = r.changes.find((c) => c.from.slice(0, 7) > this.store.month);
     return html`<li class="row">
       <button type="button" class="row__main" @click=${() => (this.open = { sheet: "contract", entry: r })}>
         <span class="row__title">${r.description}</span>
-        <span class="row__amount num">${format.money(r.amount)}</span>
+        <span class="row__amount num">${format.money(amountIn(r, this.store.month))}</span>
         <span class="meta soft small">
           ${this.person(r.person_id)}<span>${t(`kind.${r.kind}`)}</span><span>${this.categoryName(r.category_id)}</span>
           ${isPeriodic(r) ? html`<span>${t(intervalKey(r.interval_months), { n: r.interval_months })}, ${t("contract.due", { date: format.day(nextDueDate(r, today)) })}</span>` : nothing}
           ${r.valid_from && status(r, this.store.month) === "planned" ? html`<span>${t("contract.from", { date: format.day(toDate(r.valid_from)) })}</span>` : nothing}
+          ${next ? html`<span>${t("price.next", { month: format.month(next.from.slice(0, 7)), amount: format.money(next.amount) })}</span>` : nothing}
           ${r.valid_until ? html`<span>${t("contract.until", { date: format.day(toDate(r.valid_until)) })}</span>` : nothing}
           ${deadline && deadline.deadline >= today ? html`<span>${t("contract.cancel_by", { date: format.day(deadline.deadline) })}</span>` : nothing}
         </span>
-        ${isPeriodic(r) ? html`<span class="meta--right soft small num">${t("common.per_month", { amount: format.money(perMonth(r)) })}</span>` : nothing}
+        ${isPeriodic(r) ? html`<span class="meta--right soft small num">${t("common.per_month", { amount: format.money(perMonth(r, this.store.month)) })}</span>` : nothing}
       </button>
     </li>`;
   }
@@ -192,7 +195,7 @@ export class ExpensesView extends ViewElement {
     return html`<section class="card list">
       ${rows.length
         ? html`<ul>${rows.map((r) => this.contractRow(r))}</ul>
-            <p class="total"><span>${t("expenses.sum_month")}</span><span class="num">${format.money(rows.reduce((a, r) => a + perMonth(r), 0))}</span></p>`
+            <p class="total"><span>${t("expenses.sum_month")}</span><span class="num">${format.money(rows.reduce((a, r) => a + perMonth(r, this.store.month), 0))}</span></p>`
         : this.empty(this.store.data![type].length > 0)}
     </section>`;
   }

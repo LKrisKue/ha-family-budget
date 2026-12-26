@@ -10,7 +10,7 @@ const inDays = (n: number) => {
   const d = new Date(Date.now() + n * 86_400_000);
   return `${monthOf(d)}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const contract = { valid_from: null, valid_until: null, notice_period_days: null, renewal_date: null, created_at: null };
+const contract = { changes: [], valid_from: null, valid_until: null, notice_period_days: null, renewal_date: null, created_at: null };
 const names = query.has("three") ? ["Alex", "Robin", "Kim"] : ["Alex", "Robin"];
 
 const demo: Budget = {

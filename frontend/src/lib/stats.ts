@@ -1,6 +1,7 @@
 import type { Budget, Kind, Mode } from "../shared/types.ts";
 import { applies, calculate, dueInMonth, sum, type PerPerson } from "./calculations.ts";
 import { monthKey, shiftMonth } from "./dates.ts";
+import { amountIn } from "./prices.ts";
 
 export type ExpenseType = "monthly" | "periodic" | "variable";
 export interface StatsFilter {
@@ -25,9 +26,9 @@ const sharesOf = (data: Budget, key: string, filter: StatsFilter, mode: Mode): S
     if ((filter.person && r.person_id !== filter.person) || (filter.kind && r.kind !== filter.kind)) return;
     if (amount) result.push({ type, category_id: r.category_id, person_id: r.person_id, amount, place });
   };
-  for (const r of data.monthly_expenses) if (applies(r, key)) add("monthly", r, r.amount);
+  for (const r of data.monthly_expenses) if (applies(r, key)) add("monthly", r, amountIn(r, key));
   for (const r of data.periodic_expenses) {
-    if (applies(r, key)) add("periodic", r, mode === "accrual" ? r.amount / r.interval_months : dueInMonth(r, key) ? r.amount : 0);
+    if (applies(r, key)) add("periodic", r, mode === "accrual" ? amountIn(r, key) / r.interval_months : dueInMonth(r, key) ? amountIn(r, key) : 0);
   }
   if (data.household.variable_enabled) {
     for (const r of data.variable_expenses) if (r.date.slice(0, 7) === key) add("variable", r, r.amount, r.place);

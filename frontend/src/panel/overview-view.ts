@@ -145,7 +145,7 @@ export class OverviewView extends ViewElement {
               <h3>${t("coming.payments")}</h3>
               ${payments.map(
                 (p) => html`<p class="line"><span>${p.expense.description} <span class="soft small">${this.format.day(p.date)}</span></span>
-                  <span class="num">${this.format.money(p.expense.amount)}</span></p>`
+                  <span class="num">${this.format.money(p.amount)}</span></p>`
               )}
             </div>
           </div>`

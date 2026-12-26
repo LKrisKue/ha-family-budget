@@ -75,6 +75,10 @@ class BudgetStore:
         self.reminded = dict(stored.get("reminded", {}))
         for collection in COLLECTIONS:
             self.data[collection] = dict(stored.get(collection, {}))
+        # Contracts saved before 0.5.0 only know one amount
+        for collection in ("monthly_expenses", "periodic_expenses"):
+            for row in self.data[collection].values():
+                row.setdefault("changes", [])
 
     def _serialize(self) -> dict[str, Any]:
         return {
@@ -141,6 +145,9 @@ class BudgetStore:
         old = self.data[collection].get(key) if key else None
         if key and old is None and not restore:
             raise BudgetError("not_found", "Der Eintrag wurde inzwischen gelöscht")
+        if old and "changes" in old and "changes" not in source:
+            # A panel from before an update is still open somewhere: it must not wipe the amounts it does not know
+            source = {**source, "changes": old["changes"]}
         row = {"id": key or str(uuid4()), **self._read(collection, source)}
         if not restore:
             row["created_at"] = old["created_at"] if old else dt_util.utcnow().isoformat()

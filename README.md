@@ -80,6 +80,15 @@ erinnert. Die Einstellung bleibt bei einem Import erhalten.
 Ausgaben gehen dabei nie verloren: Die einer Kategorie ziehen in eine andere um, eine Person mit Ausgaben lässt sich
 nicht löschen. Einnahmen einer gelöschten Person oder Einnahmen-Kategorie werden nach Rückfrage mit gelöscht.
 
+## Preisänderungen
+
+Ändert sich der Betrag eines Vertrags, fragt das Formular, ab welchem Monat der neue gilt. Frühere Monate behalten den
+bisherigen Betrag, auch künftige Änderungen lassen sich schon eintragen. „Nur eine Korrektur“ berichtigt den Betrag
+dagegen rückwirkend. Der Betragsverlauf steht im Vertrag; dort lässt sich eine Änderung auch wieder entfernen.
+Bei periodischen Ausgaben zählt der Betrag, der im jeweiligen Monat gilt.
+
+Die alte Haushaltsrechnung kennt keinen Verlauf: Aus einer hier gespeicherten Sicherung liest sie nur den ersten Betrag.
+
 ## Daten
 
 Alles liegt in `.storage/family_budget.<id>` und ist damit in jeder Home-Assistant-Sicherung enthalten. Die

@@ -1,5 +1,6 @@
 import type { Budget, Kind, MonthlyExpense, PeriodicExpense, Person } from "../shared/types.ts";
 import { addMonths, monthOf, parseDay, startOfDay, toDate } from "./dates.ts";
+import { amountIn } from "./prices.ts";
 
 // ─── Contracts and due dates ───────────────────────────────────────────────
 
@@ -116,12 +117,13 @@ export function calculate(data: Budget, key: string): MonthResult {
   };
 
   for (const r of data.income) if (r.month.slice(0, 7) === key) income[r.person_id] += r.amount;
-  for (const r of data.monthly_expenses) if (applies(r, key)) book(fixed, r, r.amount);
+  for (const r of data.monthly_expenses) if (applies(r, key)) book(fixed, r, amountIn(r, key));
   for (const r of data.periodic_expenses) {
     if (!applies(r, key)) continue;
-    const rate = r.amount / r.interval_months;
+    const amount = amountIn(r, key);
+    const rate = amount / r.interval_months;
     provision[r.person_id] += rate;
-    book(periodic, r, household.mode === "accrual" ? rate : dueInMonth(r, key) ? r.amount : 0);
+    book(periodic, r, household.mode === "accrual" ? rate : dueInMonth(r, key) ? amount : 0);
   }
   if (household.variable_enabled) {
     for (const r of data.variable_expenses) if (r.date.slice(0, 7) === key) book(variable, r, r.amount);
@@ -197,6 +199,7 @@ export const addUp = (a: PerPerson, b: PerPerson): PerPerson =>
 export const upcomingPayments = (data: Budget, today: Date, days = 14) =>
   data.periodic_expenses
     .map((expense) => ({ expense, date: nextDueDate(expense, today) }))
+    .map((p) => ({ ...p, amount: amountIn(p.expense, monthOf(p.date)) }))
     .filter(({ expense, date }) => applies(expense, monthOf(date)))
     .filter(({ date }) => date <= new Date(today.getFullYear(), today.getMonth(), today.getDate() + days))
     .sort((a, b) => a.date.getTime() - b.date.getTime());

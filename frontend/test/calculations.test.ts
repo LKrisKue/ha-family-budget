@@ -18,7 +18,7 @@ const budget = (o: Partial<Budget> = {}): Budget => ({
 });
 const income = (person_id: string, amount: number, month = "2026-10-01"): Income => ({ id: person_id + month, person_id, category_id: "i", month, amount });
 const monthly = (o: Partial<MonthlyExpense>): MonthlyExpense => ({
-  id: "m", category_id: "k", person_id: "a", description: "M", kind: "shared", amount: 0, valid_from: null,
+  id: "m", category_id: "k", person_id: "a", description: "M", kind: "shared", amount: 0, changes: [], valid_from: null,
   valid_until: null, notice_period_days: null, renewal_date: null, created_at: null, ...o,
 });
 const periodic = (o: Partial<PeriodicExpense>): PeriodicExpense => ({ ...monthly({}), interval_months: 12, due_date: "2026-10-01", ...o });

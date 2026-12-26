@@ -5,7 +5,7 @@ import { axisTicks, byCategory, byPlace, spent, yearTrend, type StatsFilter } fr
 import type { Budget, MonthlyExpense, VariableExpense } from "../src/shared/types.ts";
 
 const contract = (o: Partial<MonthlyExpense>): MonthlyExpense => ({
-  id: "m", category_id: "k", person_id: "a", description: "M", kind: "shared", amount: 0, valid_from: null,
+  id: "m", category_id: "k", person_id: "a", description: "M", kind: "shared", amount: 0, changes: [], valid_from: null,
   valid_until: null, notice_period_days: null, renewal_date: null, created_at: null, ...o,
 });
 const booking = (date: string, amount: number, o: Partial<VariableExpense> = {}): VariableExpense => ({
