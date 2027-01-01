@@ -16,6 +16,7 @@ const data: Budget = {
   people: [{ id: "a", name: "A", color: 0 }, { id: "b", name: "B", color: 1 }],
   expense_categories: [{ id: "k", name: "Essen; Trinken", is_savings: false, limit: null }, { id: "s", name: "Sparen", is_savings: true, limit: null }],
   income_categories: [{ id: "i", name: "Gehalt" }],
+  payment_methods: [{ id: "pay", name: "Karte", via: null, person_id: null }],
   monthly_expenses: [contract({ amount: 100 }), contract({ id: "n", category_id: "s", amount: 50, valid_from: "2026-10-01" })],
   periodic_expenses: [{ ...contract({ id: "p", amount: 120, person_id: "b" }), interval_months: 12, due_date: "2026-03-31" }],
   variable_expenses: [booking("2026-10-05", 30, { place: "Markt" }), booking("2026-09-05", 60)],
@@ -67,6 +68,8 @@ it("writes CSV for German and English spreadsheets", () => {
   assert.equal(rows.length, 4);
   assert.ok(rows.every((r) => r.length === rows[0].length));
   assert.deepEqual(rows[3].slice(6, 9), [12, "2027-03-31", 10]);
+  const paid = { ...data, periodic_expenses: data.periodic_expenses.map((r) => ({ ...r, payment_method_id: "pay" })) };
+  assert.deepEqual(csvRows(paid, "expenses", (k) => k, new Date(2026, 9, 1)).map((r) => r.at(-1)), ["csv.payment", null, null, "Karte"]);
   assert.deepEqual(csvRows(data, "income", (k) => k, new Date())[1], ["2026-10", "A", "Gehalt", 1000.5]);
   assert.deepEqual(csvRows(data, "bookings", (k) => k, new Date())[1][0], "2026-09-05");
 });

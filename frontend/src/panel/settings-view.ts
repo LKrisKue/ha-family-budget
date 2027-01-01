@@ -8,7 +8,7 @@ import type { Household, Master, Mode } from "../shared/types.ts";
 import { base } from "../styles/base.ts";
 import { ViewElement } from "./view-element.ts";
 
-const LISTS: Master[] = ["people", "expense_categories", "income_categories"];
+const LISTS: Master[] = ["people", "expense_categories", "income_categories", "payment_methods"];
 const CSV: CsvKind[] = ["expenses", "specials", "bookings", "income"];
 
 export class SettingsView extends ViewElement {

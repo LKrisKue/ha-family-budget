@@ -14,7 +14,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DEFAULT_EXPENSE_CATEGORIES, DEFAULT_INCOME_CATEGORIES, DOMAIN, MAX_PEOPLE, STORAGE_VERSION
-from .logic.backup import COLLECTIONS, FieldError, read_backup, read_fields, summarize
+from .logic.backup import COLLECTIONS, FieldError, leads_back, read_backup, read_fields, summarize
 
 type Row = dict[str, Any]
 type Event = dict[str, Any]
@@ -32,7 +32,8 @@ class BudgetError(Exception):
 # Entries with a form of their own; income and settlements are addressed by month instead
 EDITABLE = ("monthly_expenses", "periodic_expenses", "variable_expenses")
 # Lists everything else refers to
-MASTER = ("people", "expense_categories", "income_categories")
+MASTER = ("people", "expense_categories", "income_categories", "payment_methods")
+CONTRACTS = ("monthly_expenses", "periodic_expenses")
 SAVE_DELAY = 1
 
 
@@ -80,6 +81,8 @@ class BudgetStore:
             for row in self.data[collection].values():
                 row.setdefault("changes", [])
                 row.setdefault("specials", [])
+                # Since 0.8.0
+                row.setdefault("payment_method_id", None)
         # … and nothing about one-off payments, loans and limits before 0.6.0
         for row in self.data["monthly_expenses"].values():
             row.setdefault("loan", None)
@@ -140,6 +143,9 @@ class BudgetStore:
         for field in ("person_id", "payer_id", "recipient_id"):
             if row.get(field) is not None and row[field] not in self.data["people"]:
                 raise BudgetError("not_found", "Die Person gibt es nicht mehr")
+        for field in ("payment_method_id", "via"):
+            if row.get(field) is not None and row[field] not in self.data["payment_methods"]:
+                raise BudgetError("not_found", "Den Zahlungsweg gibt es nicht mehr")
         return row
 
     # ─── Entries ───────────────────────────────────────────────────────────
@@ -153,7 +159,7 @@ class BudgetStore:
             raise BudgetError("not_found", "Der Eintrag wurde inzwischen gelöscht")
         if old:
             # Left out means unchanged: a panel from before an update must not wipe what it does not know
-            source = {**{field: old[field] for field in ("changes", "specials", "loan") if field in old}, **source}
+            source = {**{field: old[field] for field in ("changes", "specials", "loan", "payment_method_id") if field in old}, **source}
         row = {"id": key or str(uuid4()), **self._read(collection, source)}
         if not restore:
             row["created_at"] = old["created_at"] if old else dt_util.utcnow().isoformat()
@@ -163,6 +169,17 @@ class BudgetStore:
     @callback
     def async_delete_item(self, collection: str, key: str) -> None:
         self._apply(collection, delete=[key])
+
+    @callback
+    def async_assign_payment(self, keys: list[str], method: str | None) -> None:
+        """Sets how several contracts are paid – all or none."""
+        if method is not None and method not in self.data["payment_methods"]:
+            raise BudgetError("not_found", "Den Zahlungsweg gibt es nicht mehr")
+        found = {c: [self.data[c][key] for key in keys if key in self.data[c]] for c in CONTRACTS}
+        if sum(len(rows) for rows in found.values()) != len(set(keys)):
+            raise BudgetError("not_found", "Ein Eintrag wurde inzwischen gelöscht")
+        for collection, rows in found.items():
+            self._apply(collection, upsert=[{**r, "payment_method_id": method} for r in rows])
 
     @callback
     def async_set_income(self, entries: list[Row]) -> None:
@@ -238,6 +255,8 @@ class BudgetStore:
         row = {"id": key or str(uuid4()), **self._read(collection, {**rows.get(key, {}), **source})}
         if any(r["name"].casefold() == row["name"].casefold() for r in rows.values() if r["id"] != row["id"]):
             raise BudgetError("duplicate", "Diesen Namen gibt es schon")
+        if collection == "payment_methods" and leads_back(rows, row["id"], row["via"]):
+            raise BudgetError("invalid", "Ein Zahlungsweg kann nicht über sich selbst abgebucht werden")
         self._apply(collection, upsert=[row])
         return row
 
@@ -250,6 +269,9 @@ class BudgetStore:
         """
         rows = self.data[collection]
         if key not in rows:
+            return
+        if collection == "payment_methods":
+            self._delete_payment_method(key, target)
             return
         field = "person_id" if collection == "people" else "category_id"
         if collection != "income_categories":
@@ -278,7 +300,23 @@ class BudgetStore:
                     if key in (r["payer_id"], r["recipient_id"])
                 ],
             )
+            methods = self.data["payment_methods"].values()
+            self._apply("payment_methods", upsert=[{**r, "person_id": None} for r in methods if r["person_id"] == key])
         self._apply(collection, delete=[key])
+
+    def _delete_payment_method(self, key: str, target: str | None) -> None:
+        """Its contracts move to `target` or are left without one; what was charged to it goes one step further."""
+        methods = self.data["payment_methods"]
+        if target is not None and (target == key or target not in methods):
+            raise BudgetError("not_found", "Den Zahlungsweg gibt es nicht mehr")
+        for name in CONTRACTS:
+            moved = [r for r in self.data[name].values() if r["payment_method_id"] == key]
+            self._apply(name, upsert=[{**r, "payment_method_id": target} for r in moved])
+        self._apply(
+            "payment_methods",
+            upsert=[{**r, "via": methods[key]["via"]} for r in methods.values() if r["via"] == key],
+            delete=[key],
+        )
 
     # ─── Start and import ──────────────────────────────────────────────────
 

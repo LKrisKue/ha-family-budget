@@ -4,6 +4,7 @@ import { byNewest, groupByDay } from "../lib/bookings.ts";
 import { cancellationDeadline, nextDueDate, specialsIn, status } from "../lib/calculations.ts";
 import { lastDayOf, toDate } from "../lib/dates.ts";
 import { costIn, isCalculated } from "../lib/cost.ts";
+import { chainOf, paidWith } from "../lib/payment.ts";
 import { personColor } from "../lib/persons.ts";
 import type { TextKey } from "../shared/i18n.ts";
 import { icon, mdiDelete, mdiPlus } from "../shared/icons.ts";
@@ -22,7 +23,7 @@ const SEGMENTS: Record<Segment, TextKey> = {
   loans: "loan.title",
 };
 const SORTS = { description: "field.description", amount: "field.amount", category: "field.category", due: "field.due_date" } as const;
-const NO_FILTER = { search: "", person: "", kind: "" as Kind | "", category: "", status: "active" as ReturnType<typeof status> | "all" };
+const NO_FILTER = { search: "", person: "", kind: "" as Kind | "", category: "", status: "active" as ReturnType<typeof status> | "all", method: "" };
 
 type Open =
   | { sheet: "contract"; entry?: Contract }
@@ -96,6 +97,14 @@ export class ExpensesView extends ViewElement {
     return html`<span class="person" style="--person:${personColor(person?.color ?? 0)}">${person?.name ?? "—"}</span>`;
   }
 
+  /** "-" are the contracts without a method. Single purchases have none, so the filter leaves them alone. */
+  private paid(r: Contract | VariableExpense): boolean {
+    const { method } = this.filter;
+    const methods = this.store.data!.payment_methods;
+    if (!method || !("description" in r)) return true;
+    return method === "-" ? !chainOf(methods, r.payment_method_id).length : paidWith(methods, r, method);
+  }
+
   private fits(r: Contract | VariableExpense): boolean {
     const f = this.filter;
     const text = "description" in r ? r.description : `${r.place ?? ""} ${r.note ?? ""}`;
@@ -103,6 +112,7 @@ export class ExpensesView extends ViewElement {
       (!f.person || r.person_id === f.person) &&
       (!f.kind || r.kind === f.kind) &&
       (!f.category || r.category_id === f.category) &&
+      this.paid(r) &&
       `${text} ${this.categoryName(r.category_id)}`.toLocaleLowerCase().includes(f.search.trim().toLocaleLowerCase())
     );
   }
@@ -128,7 +138,7 @@ export class ExpensesView extends ViewElement {
     const { t, filter } = this;
     const data = this.store.data!;
     const contract = segment !== "variable_expenses";
-    const active = [filter.person, filter.kind, filter.category, contract && filter.status !== "active"].filter(Boolean).length;
+    const active = [filter.person, filter.kind, filter.category, contract && filter.status !== "active", contract && filter.method].filter(Boolean).length;
     const choose = (label: TextKey, key: keyof typeof NO_FILTER, options: [string, string][]) => html`<label class="field small">${t(label)}
       <select class="input" @change=${(e: Event) => (this.filter = { ...filter, [key]: (e.target as HTMLSelectElement).value })}>
         ${options.map(([v, name]) => html`<option value=${v} .selected=${v === filter[key]}>${name}</option>`)}
@@ -150,6 +160,13 @@ export class ExpensesView extends ViewElement {
           ${choose("field.contract_payer", "person", [all, ...data.people.map((p): [string, string] => [p.id, p.name])])}
           ${choose("field.kind", "kind", [all, ["shared", t("kind.shared")], ["own", t("kind.own")]])}
           ${choose("field.category", "category", [all, ...categories.map((c): [string, string] => [c.id, c.name])])}
+          ${contract && data.payment_methods.length
+            ? choose("payment.field", "method", [
+                all,
+                ...[...data.payment_methods].sort((a, b) => a.name.localeCompare(b.name)).map((m): [string, string] => [m.id, m.name]),
+                ["-", t("payment.none")],
+              ])
+            : nothing}
           ${contract
             ? html`${choose("expenses.status", "status", [
                   ["active", t("expenses.active")],
@@ -176,6 +193,7 @@ export class ExpensesView extends ViewElement {
     const today = new Date();
     const deadline = status(r, this.store.month) === "active" ? cancellationDeadline(r, today) : null;
     const special = specialsIn(r, this.store.month);
+    const method = this.store.data!.payment_methods.find((m) => m.id === r.payment_method_id);
     const next = r.changes.find((c) => c.from.slice(0, 7) > this.store.month && !isCalculated(r, c.from.slice(0, 7)));
     return html`<li class="row">
       <button type="button" class="row__main" @click=${() => (this.open = { sheet: "contract", entry: r })}>
@@ -184,6 +202,7 @@ export class ExpensesView extends ViewElement {
         <span class="meta soft small">
           ${special ? html`<strong>${t(special < 0 ? "special.refund_in" : "special.in", { amount: format.money(Math.abs(special)) })}</strong>` : nothing}
           ${this.person(r.person_id)}<span>${t(`kind.${r.kind}`)}</span><span>${this.categoryName(r.category_id)}</span>
+          ${method ? html`<span>${method.name}</span>` : nothing}
           ${isPeriodic(r) ? html`<span>${t(intervalKey(r.interval_months), { n: r.interval_months })}, ${t("contract.due", { date: format.day(nextDueDate(r, today)) })}</span>` : nothing}
           ${r.valid_from && status(r, this.store.month) === "planned" ? html`<span>${t("contract.from", { date: format.day(toDate(r.valid_from)) })}</span>` : nothing}
           ${next ? html`<span>${t("price.next", { month: format.month(next.from.slice(0, 7)), amount: format.money(next.amount) })}</span>` : nothing}
@@ -320,6 +339,13 @@ export class ExpensesView extends ViewElement {
       ${segment === "loans"
         ? html`<fb-loans-view .store=${this.store} .t=${t} .format=${this.format}></fb-loans-view>`
         : html`<div>${this.tools(segment)}</div>
+            ${segment === "variable_expenses"
+              ? nothing
+              : html`<fb-payment-summary .store=${this.store} .t=${t} .format=${this.format} @contract=${(e: CustomEvent<Contract>) => {
+                  // The sums contain both kinds of contracts
+                  this.segment = isPeriodic(e.detail) ? "periodic_expenses" : "monthly_expenses";
+                  this.open = { sheet: "contract", entry: e.detail };
+                }}></fb-payment-summary>`}
             ${segment === "variable_expenses" ? this.bookingList() : this.contractList(segment)}
             ${this.sheet(segment === "variable_expenses" ? "monthly_expenses" : segment)}`}
     </div>`;

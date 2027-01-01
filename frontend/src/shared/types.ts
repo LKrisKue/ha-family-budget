@@ -28,6 +28,16 @@ export interface IncomeCategory {
   name: string;
 }
 
+/** Account, card or service something is paid with */
+export interface PaymentMethod {
+  id: string;
+  name: string;
+  /** The method this one is charged to in turn, e.g. PayPal to a credit card */
+  via: string | null;
+  /** Whose it is */
+  person_id: string | null;
+}
+
 /** From this month on (YYYY-MM-01) the contract costs this much */
 export interface AmountChange {
   from: string;
@@ -95,6 +105,7 @@ export interface MonthlyExpense {
   notice_period_days: number | null;
   renewal_date: string | null;
   created_at: string | null;
+  payment_method_id?: string | null;
   /** Left out when saving means unchanged */
   loan?: Loan | null;
 }
@@ -140,6 +151,7 @@ export interface Budget {
   people: Person[];
   expense_categories: ExpenseCategory[];
   income_categories: IncomeCategory[];
+  payment_methods: PaymentMethod[];
   monthly_expenses: MonthlyExpense[];
   periodic_expenses: PeriodicExpense[];
   variable_expenses: VariableExpense[];
@@ -161,7 +173,7 @@ export type Row<C extends Collection> = Budget[C][number];
 /** Entries with a form of their own */
 export type Editable = "monthly_expenses" | "periodic_expenses" | "variable_expenses";
 /** Lists everything else refers to */
-export type Master = "people" | "expense_categories" | "income_categories";
+export type Master = "people" | "expense_categories" | "income_categories" | "payment_methods";
 export type Contract = MonthlyExpense | PeriodicExpense;
 export type IncomeEntry = Omit<Income, "id">;
 

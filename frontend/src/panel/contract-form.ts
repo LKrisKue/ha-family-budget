@@ -36,6 +36,7 @@ interface Draft {
   valid_until: string | null;
   notice_period_days: number | null;
   renewal_date: string | null;
+  payment_method_id?: string | null;
   interval_months: number;
   due_date: string;
 }
@@ -288,6 +289,14 @@ export class ContractForm extends ViewElement {
             ${(["shared", "own"] as Kind[]).map((k) => option(k, t(`kind.${k}`), k === draft.kind))}
           </select>
         </label>
+        ${data.payment_methods.length
+          ? html`<label class="field">${t("payment.field")}
+              <select class="input" @change=${(e: Event) => this.set({ payment_method_id: value(e) || null })}>
+                ${option("", t("field.none"), !draft.payment_method_id)}
+                ${[...data.payment_methods].sort((a, b) => a.name.localeCompare(b.name)).map((m) => option(m.id, m.name, m.id === draft.payment_method_id))}
+              </select>
+            </label>`
+          : nothing}
         ${periodic
           ? html`<label class="field">${t("field.interval")}
                 <select class="input" @change=${(e: Event) => this.set({ interval_months: +value(e) })}>

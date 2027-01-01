@@ -27,6 +27,7 @@ ID = vol.All(str, vol.Length(min=1, max=64))
 # Months are stored as their first day
 MONTH = vol.All(str, vol.Match(r"^\d{4}-(0[1-9]|1[0-2])-01$"))
 MAX_INCOME_ENTRIES = 2000
+MAX_ASSIGNED = 2000
 
 NAME = vol.All(str, vol.Strip, vol.Length(min=1, max=MAX_NAME))
 
@@ -72,6 +73,7 @@ def async_register_websocket(hass: HomeAssistant) -> None:
         ws_import,
         ws_save,
         ws_delete,
+        ws_assign_payment,
         ws_income,
         ws_settle,
         ws_unsettle,
@@ -174,6 +176,19 @@ async def ws_delete(connection: Connection, msg: dict[str, Any], store: BudgetSt
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): f"{DOMAIN}/assign_payment",
+        vol.Required("item_ids"): vol.All([ID], vol.Length(min=1, max=MAX_ASSIGNED)),
+        vol.Required("method_id"): vol.Any(None, ID),
+    }
+)
+@websocket_api.async_response
+@with_store
+async def ws_assign_payment(connection: Connection, msg: dict[str, Any], store: BudgetStore) -> None:
+    store.async_assign_payment(msg["item_ids"], msg["method_id"])
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): f"{DOMAIN}/income",
         vol.Required("entries"): vol.All([dict], vol.Length(min=1, max=MAX_INCOME_ENTRIES)),
     }
@@ -240,6 +255,8 @@ async def ws_household(connection: Connection, msg: dict[str, Any], store: Budge
             vol.Optional("name"): NAME,
             vol.Optional("is_savings"): bool,
             vol.Optional("limit"): vol.Any(None, int, float),
+            vol.Optional("via"): vol.Any(None, ID),
+            vol.Optional("person_id"): vol.Any(None, ID),
         },
     }
 )

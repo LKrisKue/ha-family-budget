@@ -17,6 +17,7 @@ Gemeinsame Haushaltskosten **fair nach Einkommen** teilen – lokal in Home Assi
 | Einstellungen: Haushalt, Rechenweise, Personen, Kategorien, CSV-Export | fertig |
 | Kredite mit Restschuld, Zins, Abrufen und Vorschau | fertig |
 | Monatslimits je Kategorie, Sonderzahlungen am Vertrag | fertig |
+| Zahlungswege mit Summen je Konto und Karte | fertig |
 | Dashboard-Karte zum schnellen Buchen | fertig |
 | Hinweise auf Kündigungsfristen aufs Handy | fertig |
 
@@ -104,6 +105,16 @@ Sollzins, Zahltag und bei einem Rahmenkredit dem Rahmen. Die Rate zählt weiter 
 
 Ein Limit steht an der Ausgaben-Kategorie (**Einstellungen**). Es zählt alles in der Kategorie, auch Verträge mit ihrem
 Monatsanteil. Der Rest steht in der Übersicht, beim Buchen (mit dem, was nach dem Einkauf bleibt) und auf der Karte.
+
+## Zahlungswege
+
+Konten, Karten und Dienste stehen in den **Einstellungen**, auf Wunsch mit „Wird abgebucht über“ (PayPal → Kreditkarte →
+Girokonto) und Inhaber. Monatliche und periodische Ausgaben haben dazu ein freiwilliges Feld „Bezahlt über“.
+
+- Unter **Ausgaben → Zahlungswege** steht, was im Monat über welchen Weg abgebucht wird, und der Durchschnitt. Ein Vertrag
+  zählt auf jeder Station mit, die Summen überschneiden sich also. Periodische Ausgaben zählen im Monat der Fälligkeit voll.
+- „Mehrere zuordnen“ setzt den Zahlungsweg für viele Verträge auf einmal. Filter und CSV-Datei kennen ihn auch.
+- Die Kartenabrechnung selbst gehört nicht in die Ausgaben. Variable Ausgaben haben keinen Zahlungsweg.
 
 ## Sonderzahlungen
 

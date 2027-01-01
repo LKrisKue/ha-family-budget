@@ -25,6 +25,7 @@ COLLECTIONS = {
     "people": "Personen",
     "expense_categories": "Kategorien",
     "income_categories": "Einnahmen-Kategorien",
+    "payment_methods": "Zahlungswege",
     "monthly_expenses": "Monatliche Ausgaben",
     "periodic_expenses": "Periodische Ausgaben",
     "variable_expenses": "Variable Ausgaben",
@@ -294,12 +295,15 @@ _CONTRACT = {
     "notice_period_days": _optional(_integer(0, 730)),
     "renewal_date": _optional(_day),
     "created_at": _moment,
+    "payment_method_id": _optional(_text),
 }
 _FIELDS: dict[str, dict[str, Callable[[Any], Any]]] = {
     "people": {"name": _text, "color": lambda v: 0 if v is None else _integer(0, 100)(v)},
     # limit: what may be spent per month
     "expense_categories": {"name": _text, "is_savings": _flag, "limit": _optional(_number)},
     "income_categories": {"name": _text},
+    # via: the method this one is charged to in turn, such as PayPal to a credit card
+    "payment_methods": {"name": _text, "via": _optional(_text), "person_id": _optional(_text)},
     "monthly_expenses": {**_CONTRACT, "loan": _loan},
     "periodic_expenses": {**_CONTRACT, "interval_months": _integer(1, 60), "due_date": _day},
     "variable_expenses": {
@@ -328,6 +332,7 @@ _UNIQUE = {
     "people": ("name",),
     "expense_categories": ("name",),
     "income_categories": ("name",),
+    "payment_methods": ("name",),
     "income": ("person_id", "category_id", "month"),
     "monthly_settlements": ("month", "part"),
 }
@@ -344,6 +349,17 @@ def read_fields(collection: str, source: Row) -> Row:
     if row.get("valid_from") and row.get("valid_until") and row["valid_until"] < row["valid_from"]:
         raise FieldError("valid_until", "Das Ende liegt vor dem Beginn")
     return row
+
+
+def leads_back(methods: dict[str, Row], start: str, via: str | None) -> bool:
+    """Would `start` be charged to itself in the end if it was charged to `via`?"""
+    seen = {start}
+    while via is not None:
+        if via in seen:
+            return True
+        seen.add(via)
+        via = methods[via]["via"] if via in methods else None
+    return False
 
 
 # ─── File ──────────────────────────────────────────────────────────────────
@@ -412,6 +428,18 @@ def read_backup(raw: Any) -> tuple[Row, dict[str, dict[str, Row]]]:
         for field in ("payer_id", "recipient_id"):
             if row[field] not in data["people"]:
                 row[field] = None
+
+    # How something is paid changes no sum: a reference that leads nowhere is left out instead of refusing the file
+    methods = data["payment_methods"]
+    for key, row in methods.items():
+        if row["via"] not in methods or leads_back(methods, key, row["via"]):
+            row["via"] = None
+        if row["person_id"] not in data["people"]:
+            row["person_id"] = None
+    for collection in ("monthly_expenses", "periodic_expenses"):
+        for row in data[collection].values():
+            if row["payment_method_id"] not in methods:
+                row["payment_method_id"] = None
 
     source = _modernize(file.get("household") or {})
     try:

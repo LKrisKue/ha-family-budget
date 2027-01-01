@@ -187,6 +187,11 @@ export class BudgetStore {
     return this.call("delete", { collection, item_id: id });
   }
 
+  /** How several contracts are paid; null takes the method away */
+  assignPayment(item_ids: string[], method_id: string | null): Promise<void> {
+    return this.call("assign_payment", { item_ids, method_id });
+  }
+
   setIncome(entries: IncomeEntry[]): Promise<void> {
     return this.call("income", { entries });
   }
@@ -195,7 +200,7 @@ export class BudgetStore {
     return this.call("household", change);
   }
 
-  saveMaster(collection: Master, item: { id?: string; name: string; is_savings?: boolean; limit?: number | null }): Promise<unknown> {
+  saveMaster(collection: Master, item: { id?: string; name: string; is_savings?: boolean; limit?: number | null; via?: string | null; person_id?: string | null }): Promise<unknown> {
     return this.call("master/save", { collection, item });
   }
 

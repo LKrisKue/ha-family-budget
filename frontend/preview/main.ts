@@ -18,6 +18,7 @@ const demo: Budget = {
   people: names.map((name, i) => ({ id: `p${i}`, name, color: i })),
   expense_categories: [{ id: "c1", name: "Wohnen", is_savings: false, limit: null }, { id: "c2", name: "Sparen", is_savings: true, limit: null }],
   income_categories: [{ id: "i1", name: "Gehalt" }],
+  payment_methods: [],
   monthly_expenses: [
     { ...contract, id: "m1", category_id: "c1", person_id: "p0", description: "Miete", kind: "shared", amount: 1000 },
     { ...contract, id: "m2", category_id: "c1", person_id: "p1", description: "Internet", kind: "shared", amount: 40, notice_period_days: 30, renewal_date: inDays(35) },
@@ -88,6 +89,11 @@ const commands: Record<string, (m: any) => unknown> = {
     return row;
   },
   delete: ({ collection, item_id }) => change(collection, [], [item_id]),
+  assign_payment: ({ item_ids, method_id }) => {
+    for (const c of ["monthly_expenses", "periodic_expenses"] as const) {
+      change(c, (current[c] as Row<typeof c>[]).filter((r) => item_ids.includes(r.id)).map((r) => ({ ...r, payment_method_id: method_id })));
+    }
+  },
   income: ({ entries }: { entries: Omit<Income, "id">[] }) =>
     change("income", entries.map((e) => ({ ...e, id: `${e.person_id} ${e.category_id} ${e.month}` })), current.income.filter((r) => entries.some((e) => e.month === r.month && e.person_id === r.person_id)).map((r) => r.id)),
   household: ({ type: _, ...fields }) => {
@@ -96,7 +102,7 @@ const commands: Record<string, (m: any) => unknown> = {
   },
   "master/save": ({ collection, item }: { collection: Collection; item: { id?: string } }) => {
     const old = (current[collection] as { id: string }[]).find((r) => r.id === item.id);
-    change(collection, [{ color: 2, ...old, ...item, id: item.id ?? crypto.randomUUID() } as Row<Collection>]);
+    change(collection, [{ ...(collection === "payment_methods" ? { via: null, person_id: null } : { color: 2 }), ...old, ...item, id: item.id ?? crypto.randomUUID() } as Row<Collection>]);
   },
   "master/delete": ({ collection, item_id, target_id }) => {
     if (target_id) {
