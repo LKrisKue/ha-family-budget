@@ -33,7 +33,6 @@ class BudgetError(Exception):
 EDITABLE = ("monthly_expenses", "periodic_expenses", "variable_expenses")
 # Lists everything else refers to
 MASTER = ("people", "expense_categories", "income_categories", "payment_methods")
-CONTRACTS = ("monthly_expenses", "periodic_expenses")
 SAVE_DELAY = 1
 
 
@@ -81,7 +80,9 @@ class BudgetStore:
             for row in self.data[collection].values():
                 row.setdefault("changes", [])
                 row.setdefault("specials", [])
-                # Since 0.8.0
+        # How something is paid: since 0.8.0, for single purchases since 0.9.0
+        for collection in EDITABLE:
+            for row in self.data[collection].values():
                 row.setdefault("payment_method_id", None)
         # … and nothing about one-off payments, loans and limits before 0.6.0
         for row in self.data["monthly_expenses"].values():
@@ -172,10 +173,10 @@ class BudgetStore:
 
     @callback
     def async_assign_payment(self, keys: list[str], method: str | None) -> None:
-        """Sets how several contracts are paid – all or none."""
+        """Sets how several expenses are paid – all or none."""
         if method is not None and method not in self.data["payment_methods"]:
             raise BudgetError("not_found", "Den Zahlungsweg gibt es nicht mehr")
-        found = {c: [self.data[c][key] for key in keys if key in self.data[c]] for c in CONTRACTS}
+        found = {c: [self.data[c][key] for key in keys if key in self.data[c]] for c in EDITABLE}
         if sum(len(rows) for rows in found.values()) != len(set(keys)):
             raise BudgetError("not_found", "Ein Eintrag wurde inzwischen gelöscht")
         for collection, rows in found.items():
@@ -305,11 +306,11 @@ class BudgetStore:
         self._apply(collection, delete=[key])
 
     def _delete_payment_method(self, key: str, target: str | None) -> None:
-        """Its contracts move to `target` or are left without one; what was charged to it goes one step further."""
+        """Its expenses move to `target` or are left without one; what was charged to it goes one step further."""
         methods = self.data["payment_methods"]
         if target is not None and (target == key or target not in methods):
             raise BudgetError("not_found", "Den Zahlungsweg gibt es nicht mehr")
-        for name in CONTRACTS:
+        for name in EDITABLE:
             moved = [r for r in self.data[name].values() if r["payment_method_id"] == key]
             self._apply(name, upsert=[{**r, "payment_method_id": target} for r in moved])
         self._apply(

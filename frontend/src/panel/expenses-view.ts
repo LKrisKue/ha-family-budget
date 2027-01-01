@@ -97,11 +97,11 @@ export class ExpensesView extends ViewElement {
     return html`<span class="person" style="--person:${personColor(person?.color ?? 0)}">${person?.name ?? "—"}</span>`;
   }
 
-  /** "-" are the contracts without a method. Single purchases have none, so the filter leaves them alone. */
+  /** "-" are those without a method */
   private paid(r: Contract | VariableExpense): boolean {
     const { method } = this.filter;
     const methods = this.store.data!.payment_methods;
-    if (!method || !("description" in r)) return true;
+    if (!method) return true;
     return method === "-" ? !chainOf(methods, r.payment_method_id).length : paidWith(methods, r, method);
   }
 
@@ -138,7 +138,7 @@ export class ExpensesView extends ViewElement {
     const { t, filter } = this;
     const data = this.store.data!;
     const contract = segment !== "variable_expenses";
-    const active = [filter.person, filter.kind, filter.category, contract && filter.status !== "active", contract && filter.method].filter(Boolean).length;
+    const active = [filter.person, filter.kind, filter.category, contract && filter.status !== "active", filter.method].filter(Boolean).length;
     const choose = (label: TextKey, key: keyof typeof NO_FILTER, options: [string, string][]) => html`<label class="field small">${t(label)}
       <select class="input" @change=${(e: Event) => (this.filter = { ...filter, [key]: (e.target as HTMLSelectElement).value })}>
         ${options.map(([v, name]) => html`<option value=${v} .selected=${v === filter[key]}>${name}</option>`)}
@@ -160,7 +160,7 @@ export class ExpensesView extends ViewElement {
           ${choose("field.contract_payer", "person", [all, ...data.people.map((p): [string, string] => [p.id, p.name])])}
           ${choose("field.kind", "kind", [all, ["shared", t("kind.shared")], ["own", t("kind.own")]])}
           ${choose("field.category", "category", [all, ...categories.map((c): [string, string] => [c.id, c.name])])}
-          ${contract && data.payment_methods.length
+          ${data.payment_methods.length
             ? choose("payment.field", "method", [
                 all,
                 ...[...data.payment_methods].sort((a, b) => a.name.localeCompare(b.name)).map((m): [string, string] => [m.id, m.name]),
@@ -247,10 +247,11 @@ export class ExpensesView extends ViewElement {
   private bookingRow(b: VariableExpense) {
     const { t, format } = this;
     const category = this.categoryName(b.category_id);
+    const method = this.store.data!.payment_methods.find((m) => m.id === b.payment_method_id);
     return html`<li class="row">
       <button type="button" class="row__main" @click=${() => (this.open = { sheet: "booking", entry: b })}>
         <span class="row__title">${category}</span><span class="row__amount num">${format.money(b.amount)}</span>
-        <span class="meta soft small">${this.person(b.person_id)}<span>${t(`kind.${b.kind}`)}</span>${b.place ? html`<span>${b.place}</span>` : nothing}${b.note ? html`<span>${b.note}</span>` : nothing}</span>
+        <span class="meta soft small">${this.person(b.person_id)}<span>${t(`kind.${b.kind}`)}</span>${method ? html`<span>${method.name}</span>` : nothing}${b.place ? html`<span>${b.place}</span>` : nothing}${b.note ? html`<span>${b.note}</span>` : nothing}</span>
       </button>
       <button type="button" class="icon-btn icon-btn--quiet" aria-label=${`${t("booking.delete")}: ${category} ${format.money(b.amount)}`}
         @click=${() => this.store.remove("variable_expenses", b, t("booking.deleted", { text: `${category} · ${format.money(b.amount)}` }))}>${icon(mdiDelete)}</button>
@@ -339,13 +340,14 @@ export class ExpensesView extends ViewElement {
       ${segment === "loans"
         ? html`<fb-loans-view .store=${this.store} .t=${t} .format=${this.format}></fb-loans-view>`
         : html`<div>${this.tools(segment)}</div>
-            ${segment === "variable_expenses"
-              ? nothing
-              : html`<fb-payment-summary .store=${this.store} .t=${t} .format=${this.format} @contract=${(e: CustomEvent<Contract>) => {
+            <fb-payment-summary ?bookings=${segment === "variable_expenses"} .store=${this.store} .t=${t} .format=${this.format} @booking=${(e: CustomEvent<VariableExpense>) => {
+                  this.segment = "variable_expenses";
+                  this.open = { sheet: "booking", entry: e.detail };
+                }} @contract=${(e: CustomEvent<Contract>) => {
                   // The sums contain both kinds of contracts
                   this.segment = isPeriodic(e.detail) ? "periodic_expenses" : "monthly_expenses";
                   this.open = { sheet: "contract", entry: e.detail };
-                }}></fb-payment-summary>`}
+                }}></fb-payment-summary>
             ${segment === "variable_expenses" ? this.bookingList() : this.contractList(segment)}
             ${this.sheet(segment === "variable_expenses" ? "monthly_expenses" : segment)}`}
     </div>`;

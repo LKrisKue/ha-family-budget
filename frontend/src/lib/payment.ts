@@ -1,4 +1,4 @@
-import type { Budget, Contract, PaymentMethod, PeriodicExpense } from "../shared/types.ts";
+import type { Budget, Contract, PaymentMethod, PeriodicExpense, VariableExpense } from "../shared/types.ts";
 import { dueInMonth, specialsIn } from "./calculations.ts";
 import { costIn } from "./cost.ts";
 import { applies } from "./prices.ts";
@@ -14,8 +14,8 @@ export const chainOf = (methods: PaymentMethod[], id: string | null | undefined)
   return chain;
 };
 
-/** Is the contract paid with the method, directly or through another one? */
-export const paidWith = (methods: PaymentMethod[], r: Contract, id: string): boolean => chainOf(methods, r.payment_method_id).includes(id);
+/** Is the expense paid with the method, directly or through another one? */
+export const paidWith = (methods: PaymentMethod[], r: Contract | VariableExpense, id: string): boolean => chainOf(methods, r.payment_method_id).includes(id);
 
 export const contractsOf = (data: Budget): Contract[] => [...data.monthly_expenses, ...data.periodic_expenses];
 
@@ -31,25 +31,37 @@ export const averageIn = (r: Contract, key: string): number => (applies(r, key) 
 export interface PaymentSum {
   /** null: contracts without a method */
   method: PaymentMethod | null;
+  /** Contracts and single purchases together */
   charged: number;
+  /** Of the contracts */
   average: number;
   /** Running in the month or paid in it */
   contracts: Contract[];
+  /** Single purchases of the month */
+  bookings: VariableExpense[];
 }
+
+const total = (rows: VariableExpense[]): number => rows.reduce((a, r) => a + r.amount, 0);
+
+export const bookingsIn = (data: Budget, key: string): VariableExpense[] =>
+  data.household.variable_enabled ? data.variable_expenses.filter((r) => r.date.startsWith(key)) : [];
 
 /** One entry per method. Methods that others are charged to contain those, so the sums overlap on purpose. */
 export function paymentSums(data: Budget, key: string): PaymentSum[] {
   const methods = data.payment_methods;
   const running = contractsOf(data).filter((r) => applies(r, key) || specialsIn(r, key));
-  const sum = (method: PaymentMethod | null, contracts: Contract[]): PaymentSum => ({
+  const sum = (method: PaymentMethod | null, contracts: Contract[], bookings: VariableExpense[]): PaymentSum => ({
     method,
-    charged: contracts.reduce((a, r) => a + chargedIn(r, key), 0),
+    charged: contracts.reduce((a, r) => a + chargedIn(r, key), 0) + total(bookings),
     average: contracts.reduce((a, r) => a + averageIn(r, key), 0),
     contracts,
+    bookings,
   });
-  const open = running.filter((r) => !chainOf(methods, r.payment_method_id).length);
+  const bought = bookingsIn(data, key);
+  const unassigned = (r: Contract | VariableExpense) => !chainOf(methods, r.payment_method_id).length;
+  const open = sum(null, running.filter(unassigned), bought.filter(unassigned));
   return [
-    ...methods.map((m) => sum(m, running.filter((r) => paidWith(methods, r, m.id)))).sort((a, b) => b.average - a.average || a.method!.name.localeCompare(b.method!.name)),
-    ...(open.length ? [sum(null, open)] : []),
+    ...methods.map((m) => sum(m, running.filter((r) => paidWith(methods, r, m.id)), bought.filter((r) => paidWith(methods, r, m.id)))).sort((a, b) => b.charged - a.charged || a.method!.name.localeCompare(b.method!.name)),
+    ...(open.contracts.length || open.bookings.length ? [open] : []),
   ];
 }

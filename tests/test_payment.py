@@ -9,7 +9,7 @@ from custom_components.family_budget.logic.backup import read_backup
 from .test_integration import _call
 from .test_master import _delete, _save
 
-CONTRACTS = ("monthly_expenses", "periodic_expenses")
+EXPENSES = ("monthly_expenses", "periodic_expenses", "variable_expenses")
 
 
 async def _methods(client) -> dict[str, str]:
@@ -49,14 +49,16 @@ async def test_contract_keeps_its_method(entry, client) -> None:
 async def test_assign_several_at_once(entry, client) -> None:
     ids = await _methods(client)
     data = entry.runtime_data.data
+    variable = next(iter(data["variable_expenses"]))
     before = copy.deepcopy(data)
     for items, method in ((["m1", "gone"], ids["Karte"]), (["m1"], "gone")):
         reply, events = await _call(client, "assign_payment", item_ids=items, method_id=method)
         assert reply["error"]["code"] == "not_found"
         assert events == []
     assert data == before
-    _, events = await _call(client, "assign_payment", item_ids=["m1", "q1"], method_id=ids["PayPal"])
-    assert [e["collection"] for e in events] == list(CONTRACTS)
+    _, events = await _call(client, "assign_payment", item_ids=["m1", "q1", variable], method_id=ids["PayPal"])
+    assert [e["collection"] for e in events] == list(EXPENSES)
+    assert data["variable_expenses"][variable]["payment_method_id"] == ids["PayPal"]
     assert data["monthly_expenses"]["m1"] == {**before["monthly_expenses"]["m1"], "payment_method_id": ids["PayPal"]}
     await _call(client, "assign_payment", item_ids=["q1"], method_id=None)
     assert data["periodic_expenses"] == before["periodic_expenses"]
@@ -65,7 +67,8 @@ async def test_assign_several_at_once(entry, client) -> None:
 async def test_delete_method(entry, client) -> None:
     ids = await _methods(client)
     data = entry.runtime_data.data
-    await _call(client, "assign_payment", item_ids=["m1", "q1"], method_id=ids["Karte"])
+    variable = next(iter(data["variable_expenses"]))
+    await _call(client, "assign_payment", item_ids=["m1", "q1", variable], method_id=ids["Karte"])
     assert (await _delete(client, "payment_methods", ids["Karte"], target_id="gone"))[0]["error"]["code"] == "not_found"
     _, events = await _delete(client, "payment_methods", ids["Karte"], target_id=ids["PayPal"])
     assert events[-1]["collection"] == "payment_methods"
@@ -74,6 +77,7 @@ async def test_delete_method(entry, client) -> None:
     assert data["payment_methods"][ids["PayPal"]]["via"] == ids["Konto"]
     await _delete(client, "payment_methods", ids["PayPal"])
     assert data["periodic_expenses"]["q1"]["payment_method_id"] is None
+    assert data["variable_expenses"][variable]["payment_method_id"] is None
     # The last one may go as well
     assert (await _delete(client, "payment_methods", ids["Konto"]))[0]["success"]
 
@@ -107,10 +111,11 @@ async def test_data_from_before_the_update(hass, entry, client, hass_storage) ->
     await hass.config_entries.async_unload(entry.entry_id)
     stored = hass_storage[f"family_budget.{entry.entry_id}"]["data"]
     stored.pop("payment_methods")
-    for collection in CONTRACTS:
+    for collection in EXPENSES:
         for row in stored[collection].values():
             del row["payment_method_id"]
     assert await hass.config_entries.async_setup(entry.entry_id)
     data = entry.runtime_data.data
     assert data["payment_methods"] == {}
-    assert data["monthly_expenses"]["m1"]["payment_method_id"] is None
+    for collection in EXPENSES:
+        assert all(row["payment_method_id"] is None for row in data[collection].values())

@@ -125,6 +125,7 @@ export interface VariableExpense {
   note: string | null;
   place: string | null;
   created_at: string | null;
+  payment_method_id?: string | null;
 }
 
 export interface Income {

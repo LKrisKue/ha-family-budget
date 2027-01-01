@@ -1,4 +1,4 @@
-import type { ExpenseCategory, VariableExpense } from "../shared/types.ts";
+import type { ExpenseCategory, PaymentMethod, VariableExpense } from "../shared/types.ts";
 import { shiftMonth } from "./dates.ts";
 
 export const byNewest = (a: VariableExpense, b: VariableExpense): number =>
@@ -12,11 +12,15 @@ const countBy = (values: string[]): Map<string, number> => {
 
 const RECENT = 120;
 
-/** Often used categories first (recent bookings count), the others by name */
-export const categoriesByUse = (categories: ExpenseCategory[], bookings: VariableExpense[]): ExpenseCategory[] => {
-  const counts = countBy([...bookings].sort(byNewest).slice(0, RECENT).map((b) => b.category_id));
-  return [...categories].sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0) || a.name.localeCompare(b.name));
+/** Often used ones first (recent bookings count), the others by name */
+const byUse = <T extends { id: string; name: string }>(items: T[], bookings: VariableExpense[], field: "category_id" | "payment_method_id"): T[] => {
+  const counts = countBy([...bookings].sort(byNewest).slice(0, RECENT).map((b) => b[field] ?? ""));
+  return [...items].sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0) || a.name.localeCompare(b.name));
 };
+
+export const categoriesByUse = (categories: ExpenseCategory[], bookings: VariableExpense[]): ExpenseCategory[] => byUse(categories, bookings, "category_id");
+
+export const methodsByUse = (methods: PaymentMethod[], bookings: VariableExpense[]): PaymentMethod[] => byUse(methods, bookings, "payment_method_id");
 
 /** Places already used, most frequent first */
 export const placesByUse = (bookings: VariableExpense[]): string[] =>

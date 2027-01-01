@@ -45,10 +45,10 @@ export const csvRows = (data: Budget, kind: CsvKind, text: Text, today: Date): C
   }
   if (kind === "bookings") {
     return [
-      head("date", "category", "place", "person", "kind", "amount", "note"),
+      head("date", "category", "place", "person", "kind", "amount", "note", "payment"),
       ...[...data.variable_expenses]
         .sort((a, b) => a.date.localeCompare(b.date))
-        .map((r) => [r.date, category(r.category_id), r.place, person(r.person_id), text(`kind.${r.kind}`), r.amount, r.note]),
+        .map((r) => [r.date, category(r.category_id), r.place, person(r.person_id), text(`kind.${r.kind}`), r.amount, r.note, name(data.payment_methods, r.payment_method_id ?? "") || null]),
     ];
   }
   const now = (r: Budget["monthly_expenses"][number]) => costIn(r, monthOf(today));

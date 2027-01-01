@@ -109,12 +109,14 @@ Monatsanteil. Der Rest steht in der Übersicht, beim Buchen (mit dem, was nach d
 ## Zahlungswege
 
 Konten, Karten und Dienste stehen in den **Einstellungen**, auf Wunsch mit „Wird abgebucht über“ (PayPal → Kreditkarte →
-Girokonto) und Inhaber. Monatliche und periodische Ausgaben haben dazu ein freiwilliges Feld „Bezahlt über“.
+Girokonto) und Inhaber. Alle Ausgaben haben dazu ein freiwilliges Feld „Bezahlt über“.
 
 - Unter **Ausgaben → Zahlungswege** steht, was im Monat über welchen Weg abgebucht wird, und der Durchschnitt. Ein Vertrag
   zählt auf jeder Station mit, die Summen überschneiden sich also. Periodische Ausgaben zählen im Monat der Fälligkeit voll.
-- „Mehrere zuordnen“ setzt den Zahlungsweg für viele Verträge auf einmal. Filter und CSV-Datei kennen ihn auch.
-- Die Kartenabrechnung selbst gehört nicht in die Ausgaben. Variable Ausgaben haben keinen Zahlungsweg.
+- „Mehrere zuordnen“ setzt den Zahlungsweg für viele Verträge oder Buchungen des Monats auf einmal, auf Wunsch nur für eine Person. Filter und CSV-Datei kennen ihn auch.
+- Beim Buchen steht „Bezahlt über“ mit dem auf diesem Gerät zuletzt genutzten Weg der Person vorbelegt. Gehört ein Weg
+  jemandem, wird er nur bei dieser Person angeboten.
+- Kartenabrechnung und abgehobenes Bargeld gehören nicht in die Ausgaben, sonst zählt beides doppelt.
 
 ## Sonderzahlungen
 

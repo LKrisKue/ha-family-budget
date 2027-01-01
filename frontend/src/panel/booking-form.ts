@@ -1,6 +1,6 @@
 import { css, html, nothing, type PropertyValues } from "lit";
 import { property, query, state } from "lit/decorators.js";
-import { categoriesByUse, categoryProgress, placesByUse } from "../lib/bookings.ts";
+import { categoriesByUse, categoryProgress, methodsByUse, placesByUse } from "../lib/bookings.ts";
 import { isoDay } from "../lib/dates.ts";
 import { parseAmount } from "../lib/format.ts";
 import { limitsIn } from "../lib/limits.ts";
@@ -11,6 +11,24 @@ import { ViewElement } from "./view-element.ts";
 
 const CHIPS = 8;
 const PAYER_KEY = "family_budget.payer";
+
+const METHOD_KEY = "family_budget.payment";
+
+/** Person → what they paid with last, on this device */
+const lastMethods = (): Record<string, string | null> => {
+  try {
+    return JSON.parse(localStorage.getItem(METHOD_KEY) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+};
+const rememberMethod = (person: string, method: string | null): void => {
+  try {
+    localStorage.setItem(METHOD_KEY, JSON.stringify({ ...lastMethods(), [person]: method }));
+  } catch {
+    // Only a convenience
+  }
+};
 
 const lastPayer = (): string | null => {
   try {
@@ -70,6 +88,7 @@ export class BookingForm extends ViewElement {
           kind: "shared",
           place: null,
           note: null,
+          payment_method_id: lastMethods()[payer.id] ?? null,
         };
   }
 
@@ -79,9 +98,15 @@ export class BookingForm extends ViewElement {
 
   protected willUpdate(_: PropertyValues): void {
     // Person or category may be deleted while the form is open
-    const { people, expense_categories: categories } = this.store.data!;
+    const { people, expense_categories: categories, payment_methods: methods } = this.store.data!;
     if (!people.some((p) => p.id === this.draft.person_id)) this.set({ person_id: people[0].id });
     if (!categories.some((c) => c.id === this.draft.category_id)) this.set({ category_id: categories[0]?.id ?? "" });
+    if (this.draft.payment_method_id && !methods.some((m) => m.id === this.draft.payment_method_id)) this.set({ payment_method_id: null });
+  }
+
+  /** In a new booking the method follows the person */
+  private setPayer(person_id: string): void {
+    this.set({ person_id, ...(!this.entry && person_id !== this.draft.person_id && { payment_method_id: lastMethods()[person_id] ?? null }) });
   }
 
   private get date(): string {
@@ -109,6 +134,7 @@ export class BookingForm extends ViewElement {
     if (!ok) return;
     if (!this.entry) {
       rememberPayer(draft.person_id);
+      if (store.data?.payment_methods.length) rememberMethod(draft.person_id, draft.payment_method_id ?? null);
       const category = store.data?.expense_categories.find((c) => c.id === draft.category_id)?.name ?? "";
       store.tell({
         text: t("booking.booked", { text: `${category} · ${format.money(amount)}` }),
@@ -158,6 +184,8 @@ export class BookingForm extends ViewElement {
     // The chosen one stays visible even if it is rarely used
     const quick = categories.filter((c, i) => i < CHIPS || c.id === draft.category_id);
     const places = placesByUse(data.variable_expenses);
+    // Somebody else's card is not offered
+    const methods = methodsByUse(data.payment_methods, data.variable_expenses).filter((m) => !m.person_id || m.person_id === draft.person_id || m.id === draft.payment_method_id);
     const chip = (label: string, pressed: boolean, pick: () => void) =>
       html`<button type="button" class="chip" aria-pressed=${pressed ? "true" : "false"} @click=${pick}>${label}</button>`;
     const value = (e: Event) => (e.target as HTMLInputElement | HTMLSelectElement).value;
@@ -201,8 +229,14 @@ export class BookingForm extends ViewElement {
       ${this.progress()}
       <div class="group" role="group" aria-labelledby="l-payer">
         <span class="label" id="l-payer">${t("field.payer")}</span>
-        <div class="chips">${data.people.map((p) => chip(p.name, p.id === draft.person_id, () => this.set({ person_id: p.id })))}</div>
+        <div class="chips">${data.people.map((p) => chip(p.name, p.id === draft.person_id, () => this.setPayer(p.id)))}</div>
       </div>
+      ${methods.length
+        ? html`<div class="group" role="group" aria-labelledby="l-method">
+            <span class="label" id="l-method">${t("payment.field")}</span>
+            <div class="chips">${methods.map((m) => chip(m.name, m.id === draft.payment_method_id, () => this.set({ payment_method_id: m.id === draft.payment_method_id ? null : m.id })))}</div>
+          </div>`
+        : nothing}
       ${this.compact ? html`<details><summary>${t("booking.more")}</summary><div class="stack">${details}</div></details>` : details}
       <div class="btn-row">
         <button class="btn btn--primary" ?disabled=${this.busy}>${t(this.entry ? "common.save" : "booking.book")}</button>

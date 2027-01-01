@@ -17,6 +17,11 @@ it("follows a method to where the money comes from", () => {
 
 it("sums up what runs over each method", () => {
   const data = {
+    household: { name: "", mode: "accrual", variable_enabled: true },
+    variable_expenses: [
+      { id: "v1", date: "2026-02-10", amount: 50, category_id: "k", person_id: "a", kind: "shared", payment_method_id: "card" },
+      { id: "v2", date: "2026-02-11", amount: 8, category_id: "k", person_id: "a", kind: "shared", payment_method_id: null },
+    ],
     payment_methods: methods,
     monthly_expenses: [
       { ...contract, id: "rent", amount: 1000, payment_method_id: "account" },
@@ -30,7 +35,10 @@ it("sums up what runs over each method", () => {
   assert.deepEqual(of("2026-03"), { account: [1020, 1025, 3], card: [20, 25, 2], paypal: [20, 15, 1], "-": [20, 20, 1] });
   // The yearly contract is charged in full when it is due
   assert.deepEqual(of("2026-04").card, [135, 25, 2]);
-  assert.deepEqual(of("2026-02").card, [45, 55, 3]);
+  // Single purchases count in their month, not in the average
+  assert.deepEqual([of("2026-02").card, of("2026-02").account, of("2026-02")["-"]], [[95, 55, 3], [1095, 1055, 4], [28, 20, 1]]);
+  const off = { ...data, household: { ...data.household, variable_enabled: false } };
+  assert.equal(paymentSums(off, "2026-02").find((s) => s.method?.id === "card")!.charged, 45);
   // Most important first, the unassigned last
   assert.deepEqual(paymentSums(data, "2026-03").map((s) => s.method?.id ?? "-"), ["account", "card", "paypal", "-"]);
 });

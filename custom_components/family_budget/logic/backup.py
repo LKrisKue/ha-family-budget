@@ -315,6 +315,7 @@ _FIELDS: dict[str, dict[str, Callable[[Any], Any]]] = {
         "note": _optional_text,
         "place": _optional_text,
         "created_at": _moment,
+        "payment_method_id": _optional(_text),
     },
     "income": {"person_id": _text, "category_id": _text, "month": _month, "amount": _number},
     "monthly_settlements": {
@@ -436,7 +437,7 @@ def read_backup(raw: Any) -> tuple[Row, dict[str, dict[str, Row]]]:
             row["via"] = None
         if row["person_id"] not in data["people"]:
             row["person_id"] = None
-    for collection in ("monthly_expenses", "periodic_expenses"):
+    for collection in ("monthly_expenses", "periodic_expenses", "variable_expenses"):
         for row in data[collection].values():
             if row["payment_method_id"] not in methods:
                 row["payment_method_id"] = None

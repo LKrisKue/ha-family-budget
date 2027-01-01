@@ -90,7 +90,7 @@ const commands: Record<string, (m: any) => unknown> = {
   },
   delete: ({ collection, item_id }) => change(collection, [], [item_id]),
   assign_payment: ({ item_ids, method_id }) => {
-    for (const c of ["monthly_expenses", "periodic_expenses"] as const) {
+    for (const c of ["monthly_expenses", "periodic_expenses", "variable_expenses"] as const) {
       change(c, (current[c] as Row<typeof c>[]).filter((r) => item_ids.includes(r.id)).map((r) => ({ ...r, payment_method_id: method_id })));
     }
   },

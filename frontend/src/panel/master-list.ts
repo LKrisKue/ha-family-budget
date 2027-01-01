@@ -20,7 +20,7 @@ const TEXTS: Record<Master, { title: TextKey; new: TextKey; help?: TextKey }> = 
 };
 
 /** A useful start: what it is called and what it is charged to */
-const EXAMPLES: [string, string | null][] = [["Girokonto", null], ["American Express", "Girokonto"], ["PayPal (Amex)", "American Express"], ["PayPal (Girokonto)", "Girokonto"]];
+const EXAMPLES: [string, string | null][] = [["Girokonto", null], ["American Express", "Girokonto"], ["PayPal (Amex)", "American Express"], ["PayPal (Girokonto)", "Girokonto"], ["Bar", null]];
 
 /** People, categories or payment methods: a list, and a sheet to rename, create or delete */
 export class MasterList extends ViewElement {
@@ -49,7 +49,7 @@ export class MasterList extends ViewElement {
   /** Expenses and income entries that refer to the item */
   private usage(id: string): { expenses: number; income: number } {
     const d = this.store.data!;
-    if (this.collection === "payment_methods") return { expenses: contractsOf(d).filter((r) => r.payment_method_id === id).length, income: 0 };
+    if (this.collection === "payment_methods") return { expenses: [...contractsOf(d), ...d.variable_expenses].filter((r) => r.payment_method_id === id).length, income: 0 };
     const field = this.collection === "people" ? "person_id" : "category_id";
     const count = (rows: { person_id: string; category_id: string }[]) => rows.filter((r) => r[field] === id).length;
     return {
@@ -124,7 +124,15 @@ export class MasterList extends ViewElement {
         ${options.map((o) => html`<option value=${o.id} .selected=${o.id === item[key]}>${o.name}</option>`)}
       </select></label>`;
     const methods = store.data!.payment_methods;
+    // What is still missing of the usual ones, for a new entry
+    const ideas = collection === "payment_methods" && !item.id ? EXAMPLES.filter(([name]) => !methods.some((m) => m.name.toLowerCase() === name.toLowerCase())) : [];
     return html`<form @submit=${submit}>
+      ${ideas.length
+        ? html`<div class="btn-row">${ideas.map(
+            ([name, via]) => html`<button type="button" class="chip" aria-pressed=${item.name === name}
+              @click=${() => (this.open = { ...item, name, via: methods.find((m) => m.name === via)?.id ?? null })}>${name}</button>`
+          )}</div>`
+        : nothing}
       <label class="field">${t("master.name")}
         <input class="input" required maxlength="80" autocomplete="off" pattern=".*\\S.*" autofocus .value=${item.name}
           @input=${(e: Event) => (this.open = { ...item, name: (e.target as HTMLInputElement).value })} />
