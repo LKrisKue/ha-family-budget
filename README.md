@@ -90,6 +90,8 @@ Sollzins, Zahltag und bei einem Rahmenkredit dem Rahmen. Die Rate zählt weiter 
 
 - Die Restschuld wird ab dem Stichtag berechnet: Zinsen taggenau (30/360), belastet mit der Rate. Änderungen von Rate
   und Zins gelten ab ihrem Monat. „Mit Bank abgleichen“ setzt den Stand laut Kontoauszug, der Unterschied bleibt sichtbar.
+- Bei einem neuen Kredit stehen Auszahlungsbetrag und Tag der Auszahlung als Restschuld, dazu „Erste Rate am“. Ohne
+  erste Rate gilt er als schon laufend, dann zählen auch die Zinsen seit dem letzten Zahltag vor dem Stichtag.
 - **Abrufe** erhöhen die Schuld und zählen nicht als Einnahme. Die Übersicht stellt Getilgtes und neu Abgerufenes der
   letzten zwölf Monate gegenüber. **Sondertilgungen** senken nur die Schuld; als Ausgabe zählen sie erst, wenn sie
   zusätzlich als Sonderzahlung am Vertrag stehen.

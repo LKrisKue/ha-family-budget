@@ -20,6 +20,8 @@ export class LoanForm extends ViewElement {
   @state() private rateFrom = monthOf(new Date());
   @state() private day = 1;
   @state() private limit = "";
+  /** First and last instalment are the period of the expense */
+  @state() private from = "";
   @state() private until = "";
   @state() private busy = false;
 
@@ -37,6 +39,7 @@ export class LoanForm extends ViewElement {
     this.rate = format.plain(this.currentRate);
     this.day = loan.payment_day;
     this.limit = loan.limit ? format.decimal(loan.limit) : "";
+    this.from = entry.valid_from ?? "";
     this.until = entry.valid_until ?? "";
   }
 
@@ -51,7 +54,9 @@ export class LoanForm extends ViewElement {
 
   private pick(id: string): void {
     this.contractId = id;
-    this.until = this.candidates.find((r) => r.id === id)?.valid_until ?? "";
+    const picked = this.candidates.find((r) => r.id === id);
+    this.from = picked?.valid_from ?? "";
+    this.until = picked?.valid_until ?? "";
   }
 
   private get rateChanged(): boolean {
@@ -80,7 +85,7 @@ export class LoanForm extends ViewElement {
       bookings: entry?.loan.bookings ?? [],
     };
     this.busy = true;
-    const ok = await store.attempt(() => store.patchContract("monthly_expenses", this.contractId, { loan, valid_until: this.until || null }));
+    const ok = await store.attempt(() => store.patchContract("monthly_expenses", this.contractId, { loan, valid_from: this.from || null, valid_until: this.until || null }));
     this.busy = false;
     if (ok) this.dispatchEvent(new CustomEvent("done"));
   };
@@ -133,8 +138,10 @@ export class LoanForm extends ViewElement {
               <input class="input input--amount" inputmode="decimal" autocomplete="off" placeholder=${format.decimal(0)}
                 .value=${this.limit} @input=${(e: Event) => (this.limit = value(e))} /></label>`
           : nothing}
+        <label class="field">${t("loan.from")}
+          <input class="input" type="date" .value=${this.from} @input=${(e: Event) => (this.from = value(e))} /></label>
         <label class="field">${t("loan.until")}
-          <input class="input" type="date" .value=${this.until} @input=${(e: Event) => (this.until = value(e))} /></label>
+          <input class="input" type="date" min=${this.from || nothing} .value=${this.until} @input=${(e: Event) => (this.until = value(e))} /></label>
         <p class="soft small wide">${t("loan.until_help")}</p>
       </div>
       <div class="btn-row"><button class="btn btn--primary" ?disabled=${this.busy}>${t("common.save")}</button></div>

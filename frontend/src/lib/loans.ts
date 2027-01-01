@@ -50,6 +50,8 @@ export interface LoanCourse {
   past: Map<string, Movement>;
   /** Month of the last instalment, if it gets that far */
   paidOff: string | null;
+  /** The last instalment, which settles what is left */
+  finalPayment: number;
   /** Still owed when the contract ends */
   residual: number;
   /** The instalment does not cover the interest (or there is none), so the debt never ends */
@@ -102,6 +104,7 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
   let balanceToday = begin <= now ? balance : 0;
   let interestAhead = 0;
   let paidOff: string | null = null;
+  let finalPayment = 0;
   let endless = false;
   if (begin <= now) past.set(firstKey, plus(NOTHING, isNew(contract) ? { opened: loan.balance } : {}));
 
@@ -139,6 +142,7 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
           const paid = due && owed - due < 1 ? owed : due;
           const before = balance;
           balance = cents(owed - paid);
+          if (before > 0 && balance < CENT) finalPayment = cents(paid);
           // Interest that is not covered adds to the debt: a negative repayment
           return { interest, repaid: before - balance };
         },
@@ -177,6 +181,7 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
     balance: balanceToday,
     past,
     paidOff,
+    finalPayment: paidOff ? finalPayment : 0,
     residual: paidOff || endless ? 0 : balance,
     endless,
     interestAhead: cents(interestAhead),

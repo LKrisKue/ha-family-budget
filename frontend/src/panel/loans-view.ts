@@ -70,7 +70,11 @@ export class LoansView extends ViewElement {
     const { t, format } = this;
     if (c.balance < 0.005 && c.paidOff) return html`<span class="down">${t("loan.done")}</span>`;
     if (c.endless) return html`<span class="up">${t("loan.endless")}</span>`;
-    if (c.paidOff) return html`<span>${t(r.loan.type === "credit_line" ? "loan.paid_off_line" : "loan.paid_off", { month: format.month(c.paidOff) })}</span>`;
+    if (c.paidOff) {
+      const month = format.month(c.paidOff);
+      if (r.loan.type === "credit_line") return html`<span>${t("loan.paid_off_line", { month })}</span>`;
+      return html`<span>${t("loan.paid_off", { month })}${c.finalPayment ? `, ${t("loan.final_payment", { amount: format.money(c.finalPayment) })}` : ""}</span>`;
+    }
     return html`<span class="up">${t("loan.residual", { amount: format.money(c.residual), month: format.month(c.months.at(-1)!.key) })}</span>`;
   }
 

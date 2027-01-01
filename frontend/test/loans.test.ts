@@ -116,3 +116,14 @@ it("adds loans up without inventing new debt", () => {
   assert.deepEqual(totalCourse([], [], today, 12), []);
   assert.equal(loansOf({ monthly_expenses: [old, { ...old, loan: null }] } as unknown as Budget).length, 1);
 });
+
+it("ends with the bank's last instalment when a new loan starts between two payment days", () => {
+  // Invented figures, checked against 30/360 by hand: 27 days of interest before the first instalment
+  const fresh = { balance: 10_000, balance_date: "2026-03-03", payment_day: 30 };
+  const c = courseOf(contract(fresh, { valid_from: "2026-03-30" }), start);
+  const old = courseOf(contract(fresh), start);
+  assert.equal(at(c, "2026-03"), 9598.79); // 37.50 interest
+  assert.equal(at(old, "2026-03"), 9602.96); // running for longer: a whole month
+  assert.equal(c.paidOff, "2028-02");
+  assert.ok(c.finalPayment > 430 && c.finalPayment < 438.71, String(c.finalPayment));
+});
