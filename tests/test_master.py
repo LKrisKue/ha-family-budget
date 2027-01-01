@@ -26,9 +26,9 @@ async def test_create_and_rename(entry, client) -> None:
     person = (await _save(client, "people", name="Kim"))["result"]
     assert person["color"] == 2
     renamed = (await _save(client, "expense_categories", id="c2", name="Rücklagen"))["result"]
-    assert renamed == {"id": "c2", "name": "Rücklagen", "is_savings": True}
+    assert renamed == {"id": "c2", "name": "Rücklagen", "is_savings": True, "limit": None}
     await _save(client, "expense_categories", id="c2", is_savings=False)
-    assert data["expense_categories"]["c2"] == {"id": "c2", "name": "Rücklagen", "is_savings": False}
+    assert data["expense_categories"]["c2"] == {"id": "c2", "name": "Rücklagen", "is_savings": False, "limit": None}
 
     assert (await _save(client, "expense_categories", name="wohnen"))["error"]["code"] == "duplicate"
     assert (await _save(client, "expense_categories", id="c1", name="WOHNEN"))["success"]
@@ -70,3 +70,15 @@ async def test_delete_person(entry, client) -> None:
     assert data["income"] == {}
     assert data["monthly_settlements"]["s1"]["recipient_id"] is None
     assert (await _delete(client, "people", "p2"))[0]["error"]["code"] == "last"
+
+
+async def test_monthly_limit(entry, client) -> None:
+    rows = entry.runtime_data.data["expense_categories"]
+    assert rows["c1"]["limit"] is None
+    assert (await _save(client, "expense_categories", id="c1", limit=600))["result"]["limit"] == 600.0
+    # Renaming, also from an older panel, keeps it
+    await _save(client, "expense_categories", id="c1", name="Essen", is_savings=False)
+    assert rows["c1"] == {"id": "c1", "name": "Essen", "is_savings": False, "limit": 600.0}
+    assert (await _save(client, "expense_categories", id="c1", limit=-5))["error"]["code"] == "invalid"
+    await _save(client, "expense_categories", id="c1", limit=None)
+    assert rows["c1"]["limit"] is None

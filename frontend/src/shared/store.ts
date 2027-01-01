@@ -11,6 +11,7 @@ import type {
   ImportSummary,
   IncomeEntry,
   Master,
+  MonthlyExpense,
   Part,
   Reminders,
   Row,
@@ -163,8 +164,14 @@ export class BudgetStore {
   }
 
   /** Creates (without id) or changes an expense */
-  save<C extends Editable>(collection: C, item: Omit<Row<C>, "id" | "created_at"> & { id?: string }): Promise<Row<C>> {
+  save<C extends Editable>(collection: C, item: Omit<Row<C>, "id" | "created_at" | "specials"> & { id?: string }): Promise<Row<C>> {
     return this.call("save", { collection, item });
+  }
+
+  /** Changes some fields of a contract and leaves the others as they are now */
+  patchContract(collection: "monthly_expenses" | "periodic_expenses", id: string, change: Partial<MonthlyExpense>): Promise<unknown> {
+    const row = (this.data![collection] as { id: string }[]).find((r) => r.id === id);
+    return this.call("save", { collection, item: { ...row, id, ...change } });
   }
 
   /** Deletes at once and offers to bring the entry back */
@@ -188,7 +195,7 @@ export class BudgetStore {
     return this.call("household", change);
   }
 
-  saveMaster(collection: Master, item: { id?: string; name: string; is_savings?: boolean }): Promise<unknown> {
+  saveMaster(collection: Master, item: { id?: string; name: string; is_savings?: boolean; limit?: number | null }): Promise<unknown> {
     return this.call("master/save", { collection, item });
   }
 

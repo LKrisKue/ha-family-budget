@@ -28,7 +28,7 @@ it("reads back every amount it shows in a field", () => {
 
 it("sorts categories and places by use", () => {
   const list = [booking("2026-01-01", "b", 1, "Markt"), booking("2026-01-02", "b", 1, "Markt"), booking("2026-01-02", "c", 1, "Bäcker")];
-  const categories = ["a", "b", "c"].map((id) => ({ id, name: id, is_savings: false }));
+  const categories = ["a", "b", "c"].map((id) => ({ id, name: id, is_savings: false, limit: null }));
   assert.deepEqual(categoriesByUse(categories, list).map((c) => c.id), ["b", "c", "a"]);
   assert.deepEqual(placesByUse(list), ["Markt", "Bäcker"]);
 });

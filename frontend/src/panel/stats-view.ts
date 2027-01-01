@@ -88,7 +88,7 @@ export class StatsView extends ViewElement {
           <summary>
             <span class="head"><span>${bar.name}</span><strong class="num">${format.money(bar.total)}</strong></span>
             <span class="bar" style="width:${(bar.total / max) * 100}%" aria-hidden="true">
-              ${people.filter((p) => bar.people[p.id]).map((p) => html`<i style="flex:${bar.people[p.id]};--person:${personColor(p.color)}"></i>`)}
+              ${people.filter((p) => bar.people[p.id] > 0).map((p) => html`<i style="flex:${bar.people[p.id]};--person:${personColor(p.color)}"></i>`)}
             </span>
             <span class="head soft small">${hint(bar, total)}</span>
           </summary>
@@ -104,6 +104,12 @@ export class StatsView extends ViewElement {
 
   private comparison(bar: CategoryBar) {
     const { t, format } = this;
+    const limit = this.store.data!.expense_categories.find((c) => c.id === bar.id)?.limit;
+    // A limit says more than the average; with a filter on, the sums do not belong to it
+    if (limit && !this.filtered) {
+      const over = bar.total - limit;
+      return html`<span class=${over > 0.005 ? "up" : ""}>${over > 0.005 ? t("limit.over", { amount: format.money(over) }) : t("limit.limit", { amount: format.money(limit) })}</span>`;
+    }
     if (bar.average < 0.005) return nothing;
     const delta = bar.total - bar.average;
     // Small swings are noise

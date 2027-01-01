@@ -1,7 +1,7 @@
 import { css, html, nothing, type PropertyValues } from "lit";
 import { property, state } from "lit/decorators.js";
 import { byNewest, groupByDay } from "../lib/bookings.ts";
-import { cancellationDeadline, nextDueDate, status } from "../lib/calculations.ts";
+import { cancellationDeadline, nextDueDate, specialsIn, status } from "../lib/calculations.ts";
 import { lastDayOf, toDate } from "../lib/dates.ts";
 import { amountIn } from "../lib/prices.ts";
 import { personColor } from "../lib/persons.ts";
@@ -14,11 +14,12 @@ import type { BudgetSheet } from "./sheet.ts";
 import type { ShowCategory } from "./stats-view.ts";
 import { ViewElement } from "./view-element.ts";
 
-type Segment = ContractType | "variable_expenses";
+type Segment = ContractType | "variable_expenses" | "loans";
 const SEGMENTS: Record<Segment, TextKey> = {
   monthly_expenses: "expenses.monthly",
   periodic_expenses: "expenses.periodic",
   variable_expenses: "expenses.variable",
+  loans: "loan.title",
 };
 const SORTS = { description: "field.description", amount: "field.amount", category: "field.category", due: "field.due_date" } as const;
 const NO_FILTER = { search: "", person: "", kind: "" as Kind | "", category: "", status: "active" as ReturnType<typeof status> | "all" };
@@ -26,6 +27,7 @@ const NO_FILTER = { search: "", person: "", kind: "" as Kind | "", category: "",
 type Open =
   | { sheet: "contract"; entry?: Contract }
   | { sheet: "remove"; entry: Contract }
+  | { sheet: "specials"; entry: Contract }
   | { sheet: "booking"; entry?: VariableExpense };
 
 const isPeriodic = (r: Contract): r is PeriodicExpense => "interval_months" in r;
@@ -43,6 +45,7 @@ export class ExpensesView extends ViewElement {
     base,
     css`
       :host { display: block; container-type: inline-size; }
+      @container (max-width: 480px) { .segments button { padding: 0 2px; font-size: 0.875rem; } }
       .tools { display: flex; gap: var(--sp-3); }
       .tools .input { flex: 1; min-width: 0; }
       details { border-radius: var(--r-field); }
@@ -114,7 +117,8 @@ export class ExpensesView extends ViewElement {
         isPeriodic(a) && isPeriodic(b) ? nextDueDate(a, today).getTime() - nextDueDate(b, today).getTime() : 0,
     };
     return (this.store.data![type] as Contract[])
-      .filter((r) => this.fits(r) && (this.filter.status === "all" || status(r, this.store.month) === this.filter.status))
+      // An ended contract shows up again in a month with a late payment
+      .filter((r) => this.fits(r) && (this.filter.status === "all" || status(r, this.store.month) === this.filter.status || (this.filter.status === "active" && !!specialsIn(r, this.store.month))))
       .sort((a, b) => compare[this.sort](a, b) || compare.description(a, b));
   }
 
@@ -171,12 +175,14 @@ export class ExpensesView extends ViewElement {
     const { t, format } = this;
     const today = new Date();
     const deadline = status(r, this.store.month) === "active" ? cancellationDeadline(r, today) : null;
+    const special = specialsIn(r, this.store.month);
     const next = r.changes.find((c) => c.from.slice(0, 7) > this.store.month);
     return html`<li class="row">
       <button type="button" class="row__main" @click=${() => (this.open = { sheet: "contract", entry: r })}>
         <span class="row__title">${r.description}</span>
         <span class="row__amount num">${format.money(amountIn(r, this.store.month))}</span>
         <span class="meta soft small">
+          ${special ? html`<strong>${t(special < 0 ? "special.refund_in" : "special.in", { amount: format.money(Math.abs(special)) })}</strong>` : nothing}
           ${this.person(r.person_id)}<span>${t(`kind.${r.kind}`)}</span><span>${this.categoryName(r.category_id)}</span>
           ${isPeriodic(r) ? html`<span>${t(intervalKey(r.interval_months), { n: r.interval_months })}, ${t("contract.due", { date: format.day(nextDueDate(r, today)) })}</span>` : nothing}
           ${r.valid_from && status(r, this.store.month) === "planned" ? html`<span>${t("contract.from", { date: format.day(toDate(r.valid_from)) })}</span>` : nothing}
@@ -192,10 +198,12 @@ export class ExpensesView extends ViewElement {
   private contractList(type: ContractType) {
     const { t, format } = this;
     const rows = this.contracts(type);
+    const specials = rows.reduce((a, r) => a + specialsIn(r, this.store.month), 0);
     return html`<section class="card list">
       ${rows.length
         ? html`<ul>${rows.map((r) => this.contractRow(r))}</ul>
-            <p class="total"><span>${t("expenses.sum_month")}</span><span class="num">${format.money(rows.reduce((a, r) => a + perMonth(r, this.store.month), 0))}</span></p>`
+            ${specials ? html`<p class="total"><span>${t("special.sum", { month: format.month(this.store.month) })}</span><span class="num">${format.money(specials)}</span></p>` : nothing}
+            <p class="total"><span>${t("expenses.sum_month")}</span><span class="num">${format.money(rows.reduce((a, r) => a + (status(r, this.store.month) === "active" || this.filter.status !== "active" ? perMonth(r, this.store.month) : 0), 0))}</span></p>`
         : this.empty(this.store.data![type].length > 0)}
     </section>`;
   }
@@ -244,16 +252,20 @@ export class ExpensesView extends ViewElement {
     const heading =
       open.sheet === "remove"
         ? t("contract.remove_title", { name: open.entry.description })
+        : open.sheet === "specials"
+          ? `${t("special.title")}: ${open.entry.description}`
         : open.sheet === "booking"
           ? t(open.entry ? "booking.edit" : "booking.new")
           : t(open.entry ? "contract.edit" : type === "monthly_expenses" ? "contract.new_monthly" : "contract.new_periodic");
     return html`<fb-sheet .heading=${heading} .closeLabel=${t("common.close")} @closed=${() => (this.open = undefined)}>
       ${open.sheet === "contract"
         ? html`<fb-contract-form .type=${type} .entry=${open.entry} .store=${this.store} .t=${t} .format=${this.format}
-            @done=${this.closeSheet} @remove=${() => (this.open = { sheet: "remove", entry: open.entry! })}></fb-contract-form>`
+            @done=${this.closeSheet} @specials=${() => (this.open = { sheet: "specials", entry: open.entry! })} @remove=${() => (this.open = { sheet: "remove", entry: open.entry! })}></fb-contract-form>`
         : open.sheet === "booking"
           ? html`<fb-booking-form .entry=${open.entry} .store=${this.store} .t=${t} .format=${this.format} @done=${this.closeSheet}></fb-booking-form>`
-          : this.removal(type, open.entry)}
+          : open.sheet === "specials"
+            ? html`<fb-specials-editor .type=${type} .contractId=${open.entry.id} .store=${this.store} .t=${t} .format=${this.format}></fb-specials-editor>`
+            : this.removal(type, open.entry)}
     </fb-sheet>`;
   }
 
@@ -305,9 +317,11 @@ export class ExpensesView extends ViewElement {
               }}>${t(SEGMENTS[id])}</button>`
           )}
       </div>
-      <div>${this.tools(segment)}</div>
-      ${segment === "variable_expenses" ? this.bookingList() : this.contractList(segment)}
-      ${this.sheet(segment === "variable_expenses" ? "monthly_expenses" : segment)}
+      ${segment === "loans"
+        ? html`<fb-loans-view .store=${this.store} .t=${t} .format=${this.format}></fb-loans-view>`
+        : html`<div>${this.tools(segment)}</div>
+            ${segment === "variable_expenses" ? this.bookingList() : this.contractList(segment)}
+            ${this.sheet(segment === "variable_expenses" ? "monthly_expenses" : segment)}`}
     </div>`;
   }
 }

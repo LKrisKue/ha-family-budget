@@ -11,14 +11,14 @@ const people = ["a", "b"].map((id, color) => ({ id, name: id.toUpperCase(), colo
 const budget = (o: Partial<Budget> = {}): Budget => ({
   household: { name: "Test", mode: "accrual", variable_enabled: false },
   people,
-  expense_categories: [{ id: "k", name: "K", is_savings: false }, { id: "s", name: "S", is_savings: true }],
+  expense_categories: [{ id: "k", name: "K", is_savings: false, limit: null }, { id: "s", name: "S", is_savings: true, limit: null }],
   income_categories: [{ id: "i", name: "I" }],
   monthly_expenses: [], periodic_expenses: [], variable_expenses: [], income: [], monthly_settlements: [],
   ...o,
 });
 const income = (person_id: string, amount: number, month = "2026-10-01"): Income => ({ id: person_id + month, person_id, category_id: "i", month, amount });
 const monthly = (o: Partial<MonthlyExpense>): MonthlyExpense => ({
-  id: "m", category_id: "k", person_id: "a", description: "M", kind: "shared", amount: 0, changes: [], valid_from: null,
+  id: "m", category_id: "k", person_id: "a", description: "M", kind: "shared", amount: 0, changes: [], specials: [], valid_from: null,
   valid_until: null, notice_period_days: null, renewal_date: null, created_at: null, ...o,
 });
 const periodic = (o: Partial<PeriodicExpense>): PeriodicExpense => ({ ...monthly({}), interval_months: 12, due_date: "2026-10-01", ...o });
@@ -107,6 +107,13 @@ describe("calculate", () => {
     const r = calculate(budget({ ...list, household: { name: "", mode: "accrual", variable_enabled: true } }), "2026-10");
     near(r.consumption.balance.b, 25);
     assert.equal(r.baseLoad.balance.a, 0);
+  });
+  it("keeps shared costs in the total while no income is entered yet", () => {
+    const r = calculate(budget({ monthly_expenses: [monthly({ amount: 400 })] }), "2026-10");
+    assert.equal(r.baseLoad.balance.a, 0);
+    assert.equal(r.baseLoad.balance.b, 0);
+    near(r.expenses.a, 400);
+    near(r.budget.a, -400);
   });
   it("ignores other months and does not divide by zero without income", () => {
     const r = calculate(budget({ income: [income("a", 500, "2026-09-01")], monthly_expenses: [monthly({ amount: 100 })] }), "2026-10");

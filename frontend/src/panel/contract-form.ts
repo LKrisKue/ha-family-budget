@@ -175,7 +175,8 @@ export class ContractForm extends ViewElement {
   private submit = async (e: Event): Promise<void> => {
     e.preventDefault();
     if (!this.periodOk) return;
-    const { interval_months, due_date, ...common } = this.draft;
+    // One-off payments and the loan have forms of their own: left out means unchanged
+    const { interval_months, due_date, specials: _, loan: __, ...common } = this.draft as Draft & { specials?: unknown; loan?: unknown };
     const item = { ...common, description: common.description.trim(), ...this.newPrices };
     this.busy = true;
     const ok = await this.store.attempt(() =>
@@ -268,7 +269,8 @@ export class ContractForm extends ViewElement {
       <div class="btn-row">
         <button class="btn btn--primary" ?disabled=${this.busy || !this.periodOk}>${t("common.save")}</button>
         ${this.entry
-          ? html`<button type="button" class="btn btn--quiet" @click=${() => this.dispatchEvent(new CustomEvent("remove"))}>${t("contract.remove")}</button>`
+          ? html`<button type="button" class="btn" @click=${() => this.dispatchEvent(new CustomEvent("specials"))}>${t("special.title")}${this.entry.specials.length ? ` (${this.entry.specials.length})` : ""}</button>
+            <button type="button" class="btn btn--quiet" @click=${() => this.dispatchEvent(new CustomEvent("remove"))}>${t("contract.remove")}</button>`
           : nothing}
       </div>
     </form>`;

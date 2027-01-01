@@ -239,6 +239,7 @@ async def ws_household(connection: Connection, msg: dict[str, Any], store: Budge
             vol.Optional("id"): ID,
             vol.Optional("name"): NAME,
             vol.Optional("is_savings"): bool,
+            vol.Optional("limit"): vol.Any(None, int, float),
         },
     }
 )

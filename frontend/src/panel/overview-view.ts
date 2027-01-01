@@ -1,10 +1,12 @@
 import { css, html, nothing } from "lit";
 import { addUp, calculate, sum, transfers, upcomingDeadlines, upcomingPayments, type MonthResult, type PerPerson, type Transfer } from "../lib/calculations.ts";
-import { daysUntil, monthOf } from "../lib/dates.ts";
+import { daysUntil, monthOf, toDate } from "../lib/dates.ts";
+import { daysLeftIn, limitsIn } from "../lib/limits.ts";
 import type { TextKey } from "../shared/i18n.ts";
 import { icon, mdiArrowRight, mdiCalendarClock, mdiCheckCircle, mdiContentCut } from "../shared/icons.ts";
 import type { Budget, Part } from "../shared/types.ts";
 import { base } from "../styles/base.ts";
+import { limitRow, limitStyles } from "./limit-list.ts";
 import { ViewElement } from "./view-element.ts";
 
 export class OverviewView extends ViewElement {
@@ -14,6 +16,7 @@ export class OverviewView extends ViewElement {
 
   static styles = [
     base,
+    limitStyles,
     css`
       :host { display: block; container-type: inline-size; }
       .grid { display: grid; gap: var(--sp-4); align-items: start; }
@@ -53,7 +56,7 @@ export class OverviewView extends ViewElement {
     const result = calculate(data, this.month);
     const today = new Date();
     return html`<div class="grid">
-        <div class="stack">${this.settlement(data, result)}${this.comingUp(data, today)}</div>
+        <div class="stack">${this.settlement(data, result)}${this.limits(data, today)}${this.specials(data)}${this.comingUp(data, today)}</div>
         ${this.table(data, result)}
       </div>`;
   }
@@ -120,6 +123,28 @@ export class OverviewView extends ViewElement {
     void store.attempt(() =>
       settled ? store.unsettle(month, part) : store.settle(month, part, amount, only?.from.id ?? null, only?.to.id ?? null)
     );
+  }
+
+  private limits(data: Budget, today: Date) {
+    const { t, format } = this;
+    const list = limitsIn(data, this.month);
+    if (!list.length) return nothing;
+    const days = daysLeftIn(this.month, today);
+    return html`<section class="card">
+      <div><h2>${t("limit.title")}</h2>${days ? html`<p class="soft small">${t(days === 1 ? "limit.last_day" : "limit.days", { n: days })}</p>` : nothing}</div>
+      ${list.map((s) => limitRow(s, t, format))}
+    </section>`;
+  }
+
+  /** Explains why this month differs from the others */
+  private specials(data: Budget) {
+    const { t, format } = this;
+    const list = [...data.monthly_expenses, ...data.periodic_expenses].flatMap((r) => r.specials.filter((s) => s.date.startsWith(this.month)).map((s) => ({ r, s })));
+    if (!list.length) return nothing;
+    return html`<section class="card">
+      <h2>${t("special.title")}</h2>
+      ${list.map(({ r, s }) => html`<p class="line"><span>${r.description} <span class="soft small">${s.note ?? t(s.amount < 0 ? "special.refund" : "special.cost")}, ${format.day(toDate(s.date))}</span></span><span class="num">${format.money(s.amount)}</span></p>`)}
+    </section>`;
   }
 
   private comingUp(data: Budget, today: Date) {

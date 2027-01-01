@@ -134,3 +134,21 @@ async def test_contracts_from_before_the_update_load(hass, entry, client, hass_s
             del row["changes"]
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert entry.runtime_data.data["monthly_expenses"]["m1"]["changes"] == []
+
+
+async def test_one_off_payments(entry, client) -> None:
+    rows = entry.runtime_data.data["periodic_expenses"]
+    assert rows["q1"]["specials"] == []
+    specials = [
+        {"id": "b", "date": "2026-11-05", "amount": -30, "note": "Guthaben"},
+        {"id": "a", "date": "2026-10-05", "amount": 120.555, "note": " "},
+    ]
+    reply, _ = await _call(client, "save", collection="periodic_expenses", item={**rows["q1"], "specials": specials})
+    stored = reply["result"]["specials"]
+    assert [(s["id"], s["amount"], s["note"]) for s in stored] == [("a", 120.56, None), ("b", -30.0, "Guthaben")]
+    without = {k: v for k, v in rows["q1"].items() if k != "specials"}
+    await _call(client, "save", collection="periodic_expenses", item={**without, "amount": 130})
+    assert rows["q1"]["specials"] == stored
+    for wrong in ([{"id": "a", "date": "2026-10-05", "amount": 0}], [{"id": "a", "date": "x", "amount": 1}], [stored[0]] * 2, "x", [1]):
+        reply, _ = await _call(client, "save", collection="periodic_expenses", item={**rows["q1"], "specials": wrong})
+        assert reply["error"]["code"] == "invalid"

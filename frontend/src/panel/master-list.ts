@@ -1,5 +1,6 @@
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
+import { parseAmount } from "../lib/format.ts";
 import { personColor } from "../lib/persons.ts";
 import type { TextKey } from "../shared/i18n.ts";
 import { icon, mdiPlus } from "../shared/icons.ts";
@@ -8,7 +9,7 @@ import { base } from "../styles/base.ts";
 import type { BudgetSheet } from "./sheet.ts";
 import { ViewElement } from "./view-element.ts";
 
-type Item = { id?: string; name: string; is_savings?: boolean };
+type Item = { id?: string; name: string; is_savings?: boolean; limit?: number | null; limitText?: string };
 
 const TEXTS: Record<Master, { title: TextKey; new: TextKey; help?: TextKey }> = {
   people: { title: "count.people", new: "master.new_person" },
@@ -52,7 +53,7 @@ export class MasterList extends ViewElement {
   }
 
   private edit(item: Item): void {
-    this.open = item;
+    this.open = { ...item, limitText: item.limit ? this.format.decimal(item.limit) : "" };
     this.deleting = false;
     this.target = "";
   }
@@ -78,7 +79,8 @@ export class MasterList extends ViewElement {
         const { expenses, income } = this.usage(item.id);
         return html`<li><button type="button" class="row" @click=${() => this.edit(item)}>
           <span>${"color" in item ? html`<span class="person" style="--person:${personColor(item.color)}">${item.name}</span>` : item.name}
-            ${"is_savings" in item && item.is_savings ? html`<span class="soft small">· ${t("master.savings")}</span>` : nothing}</span>
+            ${"is_savings" in item && item.is_savings ? html`<span class="soft small">· ${t("master.savings")}</span>` : nothing}
+            ${"limit" in item && item.limit ? html`<span class="soft small">· ${t("limit.limit", { amount: this.format.money(item.limit) })}</span>` : nothing}</span>
           <span class="soft small num">${t("master.entries", { n: expenses + income })}</span>
         </button></li>`;
       })}</ul>
@@ -94,8 +96,8 @@ export class MasterList extends ViewElement {
     const { t, store, collection } = this;
     const submit = (e: Event) => {
       e.preventDefault();
-      const { id, name, is_savings } = item;
-      void this.run(() => store.saveMaster(collection, { ...(id && { id }), name: name.trim(), ...(collection === "expense_categories" && { is_savings }) }));
+      const { id, name, is_savings, limitText } = item;
+      void this.run(() => store.saveMaster(collection, { ...(id && { id }), name: name.trim(), ...(collection === "expense_categories" && { is_savings, limit: parseAmount(limitText ?? "") || null }) }));
     };
     return html`<form @submit=${submit}>
       <label class="field">${t("master.name")}
@@ -103,7 +105,11 @@ export class MasterList extends ViewElement {
           @input=${(e: Event) => (this.open = { ...item, name: (e.target as HTMLInputElement).value })} />
       </label>
       ${collection === "expense_categories"
-        ? html`<label class="check"><input type="checkbox" .checked=${!!item.is_savings}
+        ? html`<label class="field">${t("limit.field")}
+              <input class="input input--amount" inputmode="decimal" autocomplete="off" placeholder=${t("limit.none")} .value=${item.limitText ?? ""}
+                @input=${(e: Event) => (this.open = { ...item, limitText: (e.target as HTMLInputElement).value })} /></label>
+            <p class="soft small">${t("limit.help")}</p>
+            <label class="check"><input type="checkbox" .checked=${!!item.is_savings}
               @change=${(e: Event) => (this.open = { ...item, is_savings: (e.target as HTMLInputElement).checked })} />${t("master.is_savings")}</label>`
         : nothing}
       <div class="btn-row">

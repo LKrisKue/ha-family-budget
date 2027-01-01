@@ -15,6 +15,8 @@ Gemeinsame Haushaltskosten **fair nach Einkommen** teilen – lokal in Home Assi
 | Einnahmen: je Monat und Person, auf Folgemonate übertragen, Vorjahr übernehmen | fertig |
 | Analysen: Ausgaben nach Kategorie, Person und Ort, Vergleich mit den Vormonaten, Jahresverlauf | fertig |
 | Einstellungen: Haushalt, Rechenweise, Personen, Kategorien, CSV-Export | fertig |
+| Kredite mit Restschuld, Zins, Abrufen und Vorschau | fertig |
+| Monatslimits je Kategorie, Sonderzahlungen am Vertrag | fertig |
 | Dashboard-Karte zum schnellen Buchen | fertig |
 | Hinweise auf Kündigungsfristen aufs Handy | fertig |
 
@@ -57,6 +59,7 @@ Eine Sicherung ersetzt beim Übernehmen alles, was hier erfasst wurde. Beide App
 type: custom:family-budget-card
 title: Einkauf buchen     # optional
 show_settlement: false    # optional: Ausgleich des Monats ausblenden
+show_limits: false        # optional: Monatslimits ausblenden
 ```
 
 Für nicht freigegebene Benutzer blendet sich die Karte aus, sie darf also auch auf gemeinsamen Dashboards liegen.
@@ -79,6 +82,28 @@ erinnert. Die Einstellung bleibt bei einem Import erhalten.
 
 Ausgaben gehen dabei nie verloren: Die einer Kategorie ziehen in eine andere um, eine Person mit Ausgaben lässt sich
 nicht löschen. Einnahmen einer gelöschten Person oder Einnahmen-Kategorie werden nach Rückfrage mit gelöscht.
+
+## Kredite
+
+Unter **Ausgaben → Kredite** wird eine monatliche Ausgabe zur Rate eines Kredits: mit Restschuld an einem Stichtag,
+Sollzins, Zahltag und bei einem Rahmenkredit dem Rahmen. Die Rate zählt weiter genau einmal als Ausgabe.
+
+- Die Restschuld wird ab dem Stichtag berechnet: Zinsen taggenau (30/360), belastet mit der Rate. Änderungen von Rate
+  und Zins gelten ab ihrem Monat. „Mit Bank abgleichen“ setzt den Stand laut Kontoauszug, der Unterschied bleibt sichtbar.
+- **Abrufe** erhöhen die Schuld und zählen nicht als Einnahme. Die Übersicht stellt Getilgtes und neu Abgerufenes der
+  letzten zwölf Monate gegenüber. **Sondertilgungen** senken nur die Schuld; als Ausgabe zählen sie erst, wenn sie
+  zusätzlich als Sonderzahlung am Vertrag stehen.
+- Die Vorschau nennt den Monat der letzten Rate, die offene Summe am Vertragsende oder dass die Rate die Zinsen nicht deckt.
+
+## Monatslimits
+
+Ein Limit steht an der Ausgaben-Kategorie (**Einstellungen**). Es zählt alles in der Kategorie, auch Verträge mit ihrem
+Monatsanteil. Der Rest steht in der Übersicht, beim Buchen (mit dem, was nach dem Einkauf bleibt) und auf der Karte.
+
+## Sonderzahlungen
+
+Nachzahlungen, Strafen und Erstattungen gehören zu einem Vertrag und zählen voll in ihrem Monat, mit dessen Kategorie,
+Zahler und Typ. Das gilt auch, wenn der Vertrag schon beendet ist. Eigene CSV-Datei unter Einstellungen.
 
 ## Preisänderungen
 
@@ -108,6 +133,6 @@ Sicherungen mit deutschen Schlüsseln werden gelesen.
 - `frontend` – Panel und Karte in **Lit + TypeScript**, Rechenlogik in `src/lib/calculations.ts`. `npm run check` =
   Typprüfung, Tests, Build nach `custom_components/family_budget/frontend/` (gehört ins Repository).
 - `node preview/build.mjs`, dann `preview/dist` über einen kleinen Webserver öffnen: Panel mit erfundenen Daten
-  (`?fresh`, `?denied`, `?three`, `?year`, `?card`, `?dark`, `?en`).
+  (`?fresh`, `?denied`, `?three`, `?year`, `?card`, `?loans`, `?dark`, `?en`).
 - Tests: `python -m pytest` und `npm test` in `frontend`.
 - Version in `manifest.json` und `const.py` erhöhen; die Pipeline legt das Release automatisch an.

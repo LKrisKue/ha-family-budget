@@ -5,8 +5,10 @@ export interface Format {
   percent(value: number): string;
   /** Amount without currency, for input fields */
   decimal(value: number): string;
-  /** Whole amounts for a chart axis, shortened from 10,000 */
-  axis(value: number): string;
+  /** Plain number with up to three decimals, for interest rates */
+  plain(value: number): string;
+  /** Whole amounts for a chart axis up to `top`; all in thousands if that reaches 10,000 */
+  axis(value: number, top: number): string;
   month(key: string): string;
   shortMonth(key: string): string;
   weekday(date: Date): string;
@@ -18,6 +20,7 @@ export function createFormat(language: string, currency: string): Format {
   const money = new Intl.NumberFormat(language, { style: "currency", currency });
   const percent = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 1 });
   const decimal = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const plain = new Intl.NumberFormat(language, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
   const whole = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
   const shortMonth = new Intl.DateTimeFormat(language, { month: "short" });
   const weekday = new Intl.DateTimeFormat(language, { weekday: "short", day: "numeric", month: "long" });
@@ -28,7 +31,8 @@ export function createFormat(language: string, currency: string): Format {
     money: (value) => money.format(Math.abs(value) < 0.005 ? 0 : value),
     percent: (value) => percent.format(value),
     decimal: (value) => decimal.format(value),
-    axis: (value) => (value >= 10_000 ? `${whole.format(value / 1000)}k` : whole.format(value)),
+    plain: (value) => plain.format(value),
+    axis: (value, top) => (top >= 10_000 && value ? `${whole.format(value / 1000)}k` : whole.format(value)),
     month: (key) => month.format(toDate(`${key}-01`)),
     shortMonth: (key) => shortMonth.format(toDate(`${key}-01`)),
     weekday: (date) => weekday.format(date),
@@ -46,3 +50,6 @@ export const parseAmount = (text: string): number => {
   const whole = (match ? match[1] : cleaned).replace(/[.,]/g, "");
   return Number(`${whole || 0}.${match ? match[2] : 0}`);
 };
+
+/** Reads an interest rate. Unlike amounts it has no thousands, so any separator is the decimal mark: "4,995" is just under five. */
+export const parseRate = (text: string): number => Number.parseFloat(text.replace(",", "."));

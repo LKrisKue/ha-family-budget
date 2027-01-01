@@ -1,7 +1,7 @@
 /* Panel without Home Assistant, with invented data. ?fresh = first start, ?denied, ?three = three people, ?dark */
 import "../src/panel/index.ts";
 import "../src/card/index.ts";
-import { monthOf } from "../src/lib/dates.ts";
+import { monthOf, shiftMonth } from "../src/lib/dates.ts";
 import type { Budget, BudgetEvent, Collection, HomeAssistant, Income, Row, Settlement } from "../src/shared/types.ts";
 
 const query = new URLSearchParams(location.search);
@@ -10,13 +10,13 @@ const inDays = (n: number) => {
   const d = new Date(Date.now() + n * 86_400_000);
   return `${monthOf(d)}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const contract = { changes: [], valid_from: null, valid_until: null, notice_period_days: null, renewal_date: null, created_at: null };
+const contract = { changes: [], specials: [], valid_from: null, valid_until: null, notice_period_days: null, renewal_date: null, created_at: null };
 const names = query.has("three") ? ["Alex", "Robin", "Kim"] : ["Alex", "Robin"];
 
 const demo: Budget = {
   household: { name: "Haushalt Muster", mode: "accrual", variable_enabled: true },
   people: names.map((name, i) => ({ id: `p${i}`, name, color: i })),
-  expense_categories: [{ id: "c1", name: "Wohnen", is_savings: false }, { id: "c2", name: "Sparen", is_savings: true }],
+  expense_categories: [{ id: "c1", name: "Wohnen", is_savings: false, limit: null }, { id: "c2", name: "Sparen", is_savings: true, limit: null }],
   income_categories: [{ id: "i1", name: "Gehalt" }],
   monthly_expenses: [
     { ...contract, id: "m1", category_id: "c1", person_id: "p0", description: "Miete", kind: "shared", amount: 1000 },
@@ -39,7 +39,7 @@ const empty = Object.fromEntries(Object.entries(demo).map(([k, v]) => [k, Array.
 if (query.has("year")) {
   // A whole year with some movement, for the statistics
   const categories = ["Lebensmittel", "Fahrzeuge", "Freizeit & Urlaub", "Telekommunikation", "Kinder"];
-  demo.expense_categories.push(...categories.map((name, i) => ({ id: `x${i}`, name, is_savings: false })));
+  demo.expense_categories.push(...categories.map((name, i) => ({ id: `x${i}`, name, is_savings: false, limit: null })));
   const places = ["Markt", "Bäcker", "Drogerie", "Tankstelle", "Kino", "Baumarkt", "Buchladen", "Café", "Zoo", "Apotheke", "Kiosk", "Gärtnerei", "Museum"];
   const year = month.slice(0, 4);
   demo.income = [];
@@ -53,6 +53,23 @@ if (query.has("year")) {
   }
 }
 
+if (query.has("loans")) {
+  // A loan that shrinks, and a credit line whose repayments are drawn again
+  const ago = (months: number, day = 1) => `${shiftMonth(month, -months)}-${String(day).padStart(2, "0")}`;
+  const rate = { ...contract, category_id: "c1", person_id: "p0", kind: "shared" as const };
+  demo.monthly_expenses.push(
+    { ...rate, id: "l1", description: "Autokredit", amount: 210, loan: { type: "installment", balance: 9000, balance_date: ago(14), interest: { amount: 4.99, changes: [] }, payment_day: 1, limit: null, bookings: [] } },
+    { ...rate, id: "l2", description: "Rahmenkredit", amount: 150, loan: { type: "credit_line", balance: 3000, balance_date: ago(13), interest: { amount: 7.99, changes: [] }, payment_day: 1, limit: 5000,
+      bookings: [9, 6, 3].map((n) => ({ id: `d${n}`, type: "draw", date: ago(n, 12), amount: 600, note: n === 3 ? "Werkstatt" : null })) } }
+  );
+  demo.monthly_expenses[0].specials = [{ id: "s", date: `${month}-01`, amount: 184.3, note: "Nachzahlung Nebenkosten" }];
+  demo.expense_categories.push({ id: "c3", name: "Lebensmittel", is_savings: false, limit: 600 }, { id: "c4", name: "Restaurants", is_savings: false, limit: 120 });
+  demo.variable_expenses.push(
+    { id: "v2", category_id: "c3", person_id: "p0", kind: "shared", amount: 412.5, date: `${month}-01`, note: null, place: "Markt", created_at: null },
+    { id: "v3", category_id: "c4", person_id: "p1", kind: "shared", amount: 143, date: `${month}-01`, note: null, place: null, created_at: null }
+  );
+}
+
 let send: (event: BudgetEvent) => void = () => {};
 /** What the integration would answer, without its checks */
 let current = query.has("fresh") ? empty : demo;
@@ -64,7 +81,9 @@ const change = (collection: Collection, upsert: Row<Collection>[], gone: string[
 const commands: Record<string, (m: any) => unknown> = {
   save: ({ collection, item }) => {
     if (query.has("fail")) throw { message: "Die Kategorie gibt es nicht mehr" };
-    const row = { created_at: new Date().toISOString(), ...item, id: item.id ?? crypto.randomUUID() };
+    // Like the integration: fields that are left out stay as they are
+    const old = (current[collection as Collection] as { id: string }[]).find((r) => r.id === item.id);
+    const row = { created_at: new Date().toISOString(), specials: [], ...old, ...item, id: item.id ?? crypto.randomUUID() };
     change(collection, [row]);
     return row;
   },

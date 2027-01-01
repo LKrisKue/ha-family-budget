@@ -5,7 +5,7 @@ import { axisTicks, byCategory, byPlace, spent, yearTrend, type StatsFilter } fr
 import type { Budget, MonthlyExpense, VariableExpense } from "../src/shared/types.ts";
 
 const contract = (o: Partial<MonthlyExpense>): MonthlyExpense => ({
-  id: "m", category_id: "k", person_id: "a", description: "M", kind: "shared", amount: 0, changes: [], valid_from: null,
+  id: "m", category_id: "k", person_id: "a", description: "M", kind: "shared", amount: 0, changes: [], specials: [], valid_from: null,
   valid_until: null, notice_period_days: null, renewal_date: null, created_at: null, ...o,
 });
 const booking = (date: string, amount: number, o: Partial<VariableExpense> = {}): VariableExpense => ({
@@ -14,7 +14,7 @@ const booking = (date: string, amount: number, o: Partial<VariableExpense> = {})
 const data: Budget = {
   household: { name: "", mode: "cash", variable_enabled: true },
   people: [{ id: "a", name: "A", color: 0 }, { id: "b", name: "B", color: 1 }],
-  expense_categories: [{ id: "k", name: "Essen; Trinken", is_savings: false }, { id: "s", name: "Sparen", is_savings: true }],
+  expense_categories: [{ id: "k", name: "Essen; Trinken", is_savings: false, limit: null }, { id: "s", name: "Sparen", is_savings: true, limit: null }],
   income_categories: [{ id: "i", name: "Gehalt" }],
   monthly_expenses: [contract({ amount: 100 }), contract({ id: "n", category_id: "s", amount: 50, valid_from: "2026-10-01" })],
   periodic_expenses: [{ ...contract({ id: "p", amount: 120, person_id: "b" }), interval_months: 12, due_date: "2026-03-31" }],

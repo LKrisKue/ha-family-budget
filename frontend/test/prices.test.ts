@@ -36,11 +36,11 @@ it("drops changes that change nothing", () => {
 });
 
 it("uses the month's amount everywhere", () => {
-  const contract = { id: "m", category_id: "k", person_id: "a", description: "", kind: "shared" as const, valid_from: null, valid_until: null, notice_period_days: null, renewal_date: null, created_at: null };
+  const contract = { id: "m", category_id: "k", person_id: "a", description: "", kind: "shared" as const, specials: [], valid_from: null, valid_until: null, notice_period_days: null, renewal_date: null, created_at: null };
   const data: Budget = {
     household: { name: "", mode: "cash", variable_enabled: false },
     people: [{ id: "a", name: "A", color: 0 }],
-    expense_categories: [{ id: "k", name: "K", is_savings: false }],
+    expense_categories: [{ id: "k", name: "K", is_savings: false, limit: null }],
     income_categories: [], variable_expenses: [], income: [], monthly_settlements: [],
     monthly_expenses: [{ ...contract, ...changeFrom(start, "2026-03", 95) }],
     periodic_expenses: [{ ...contract, id: "p", interval_months: 12, due_date: "2025-03-10", amount: 120, changes: [{ from: "2026-03-01", amount: 240 }] }],

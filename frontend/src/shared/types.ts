@@ -19,6 +19,8 @@ export interface ExpenseCategory {
   id: string;
   name: string;
   is_savings: boolean;
+  /** What may be spent per month */
+  limit: number | null;
 }
 
 export interface IncomeCategory {
@@ -32,6 +34,41 @@ export interface AmountChange {
   amount: number;
 }
 
+/** One-off payment of a contract, such as a back payment or penalty; a refund is negative */
+export interface SpecialPayment {
+  id: string;
+  date: string;
+  amount: number;
+  note: string | null;
+}
+
+/** draw: money taken from a credit line; extra: additional repayment; balance: debt according to the bank */
+export type LoanBookingType = "draw" | "extra" | "balance";
+
+export interface LoanBooking {
+  id: string;
+  type: LoanBookingType;
+  date: string;
+  amount: number;
+  note: string | null;
+}
+
+/** Makes a monthly expense the instalment of a loan */
+export interface Loan {
+  type: "installment" | "credit_line";
+  /** The debt known for a day; everything later is calculated in lib/loans.ts */
+  balance: number;
+  balance_date: string;
+  /** Percent per year, with later changes */
+  interest: { amount: number; changes: AmountChange[] };
+  /** Day of the month the instalment is paid */
+  payment_day: number;
+  /** Of a credit line */
+  limit: number | null;
+  /** Oldest first */
+  bookings: LoanBooking[];
+}
+
 /** Monthly contract; dates are YYYY-MM-DD */
 export interface MonthlyExpense {
   id: string;
@@ -43,14 +80,18 @@ export interface MonthlyExpense {
   amount: number;
   /** Later amounts, oldest first */
   changes: AmountChange[];
+  /** Oldest first; counted in their month, even if the contract has ended */
+  specials: SpecialPayment[];
   valid_from: string | null;
   valid_until: string | null;
   notice_period_days: number | null;
   renewal_date: string | null;
   created_at: string | null;
+  /** Left out when saving means unchanged */
+  loan?: Loan | null;
 }
 
-export interface PeriodicExpense extends MonthlyExpense {
+export interface PeriodicExpense extends Omit<MonthlyExpense, "loan"> {
   interval_months: number;
   due_date: string;
 }

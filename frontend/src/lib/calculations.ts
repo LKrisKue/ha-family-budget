@@ -8,6 +8,10 @@ import { amountIn } from "./prices.ts";
 export const applies = (r: Pick<MonthlyExpense, "valid_from" | "valid_until">, key: string): boolean =>
   (!r.valid_from || r.valid_from.slice(0, 7) <= key) && (!r.valid_until || r.valid_until.slice(0, 7) >= key);
 
+/** One-off payments of a contract in a month. They count even when the contract has ended: back payments come late. */
+export const specialsIn = (r: Pick<MonthlyExpense, "specials">, key: string): number =>
+  r.specials.reduce((a, s) => (s.date.slice(0, 7) === key ? a + s.amount : a), 0);
+
 /** Status of a contract relative to a month */
 export const status = (r: Pick<MonthlyExpense, "valid_from" | "valid_until">, key: string): "active" | "ended" | "planned" => {
   if (applies(r, key)) return "active";
@@ -117,8 +121,9 @@ export function calculate(data: Budget, key: string): MonthResult {
   };
 
   for (const r of data.income) if (r.month.slice(0, 7) === key) income[r.person_id] += r.amount;
-  for (const r of data.monthly_expenses) if (applies(r, key)) book(fixed, r, amountIn(r, key));
+  for (const r of data.monthly_expenses) book(fixed, r, (applies(r, key) ? amountIn(r, key) : 0) + specialsIn(r, key));
   for (const r of data.periodic_expenses) {
+    book(periodic, r, specialsIn(r, key));
     if (!applies(r, key)) continue;
     const amount = amountIn(r, key);
     const rate = amount / r.interval_months;
@@ -133,7 +138,8 @@ export function calculate(data: Budget, key: string): MonthResult {
   const share = map((id) => (totalIncome ? income[id] / totalIncome : 0));
   const settle = (actual: PerPerson): Settling => {
     const total = sum(actual);
-    const target = map((id) => total * share[id]);
+    // Without any income there is nothing to split by: everybody bears what they paid, so no cost disappears
+    const target = map((id) => (totalIncome ? total * share[id] : actual[id]));
     return { actual, target, total, balance: map((id) => target[id] - actual[id]) };
   };
   const baseLoad = settle(map((id) => fixed.shared[id] + periodic.shared[id]));

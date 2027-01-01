@@ -3,6 +3,8 @@ import { property, state } from "lit/decorators.js";
 import { addUp, calculate, transfers } from "../lib/calculations.ts";
 import { monthOf } from "../lib/dates.ts";
 import { createFormat, type Format } from "../lib/format.ts";
+import { daysLeftIn, limitsIn } from "../lib/limits.ts";
+import { limitRow, limitStyles } from "../panel/limit-list.ts";
 import { noticeContent, noticeStyles } from "../panel/notice-bar.ts";
 import { createTranslator, type Translate } from "../shared/i18n.ts";
 import { icon, mdiArrowRight, mdiScaleBalance } from "../shared/icons.ts";
@@ -15,6 +17,7 @@ export interface CardConfig {
   type: string;
   title?: string;
   show_settlement?: boolean;
+  show_limits?: boolean;
 }
 
 /**
@@ -23,6 +26,7 @@ export interface CardConfig {
  *   type: custom:family-budget-card
  *   title: Einkauf buchen      # optional
  *   show_settlement: false     # optional, default true
+ *   show_limits: false         # optional, default true
  *
  * For users without access the card hides itself, so it can stay on a dashboard for everybody.
  */
@@ -41,6 +45,7 @@ export class FamilyBudgetCard extends LitElement {
     tokens,
     base,
     noticeStyles,
+    limitStyles,
     css`
       :host { display: block; }
       :host([hidden]) { display: none; }
@@ -50,6 +55,7 @@ export class FamilyBudgetCard extends LitElement {
       .settle { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-3); color: var(--ink-soft); font-size: 0.9375rem; }
       .settle span:first-child { display: inline-flex; align-items: center; gap: var(--sp-1); }
       .settle svg { width: 16px; height: 16px; }
+      .limits { display: grid; gap: var(--sp-3); }
       .notice { display: flex; }
     `,
   ];
@@ -127,6 +133,18 @@ export class FamilyBudgetCard extends LitElement {
     }</div>`;
   }
 
+  private limits() {
+    const today = new Date();
+    const key = monthOf(today);
+    const list = limitsIn(this.store.data!, key);
+    if (!list.length) return nothing;
+    const days = daysLeftIn(key, today)!;
+    return html`<div class="limits">
+      ${list.map((s) => limitRow(s, this.t, this.format))}
+      <p class="soft small">${this.t(days === 1 ? "limit.last_day" : "limit.days", { n: days })}</p>
+    </div>`;
+  }
+
   private body() {
     const { store, t, format } = this;
     if (store.denied) return html`<p class="soft">${t("denied.title")}</p>`;
@@ -135,6 +153,7 @@ export class FamilyBudgetCard extends LitElement {
     if (!store.data.people.length) return html`<p class="soft">${t("card.not_set_up")}</p>`;
     return html`
       ${this.config!.show_settlement === false ? nothing : this.settlement()}
+      ${this.config!.show_limits === false ? nothing : this.limits()}
       ${store.data.household.variable_enabled
         ? html`<fb-card-booking-form compact .store=${store} .t=${t} .format=${format}></fb-card-booking-form>`
         : html`<p class="soft">${t("card.off")}</p>`}

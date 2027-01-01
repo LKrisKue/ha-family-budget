@@ -16,7 +16,7 @@ export const toCsv = (rows: Cell[][], german: boolean): string => {
   return "\uFEFF" + rows.map((row) => row.map(cell).join(separator)).join("\r\n");
 };
 
-export type CsvKind = "expenses" | "bookings" | "income";
+export type CsvKind = "expenses" | "specials" | "bookings" | "income";
 type Text = (key: `csv.${string}` | `kind.${"own" | "shared"}`) => string;
 
 export const csvRows = (data: Budget, kind: CsvKind, text: Text, today: Date): Cell[][] => {
@@ -32,6 +32,15 @@ export const csvRows = (data: Budget, kind: CsvKind, text: Text, today: Date): C
       ...[...data.income]
         .sort((a, b) => a.month.localeCompare(b.month))
         .map((r) => [r.month.slice(0, 7), person(r.person_id), name(data.income_categories, r.category_id), r.amount]),
+    ];
+  }
+  if (kind === "specials") {
+    return [
+      head("date", "description", "category", "person", "kind", "amount", "note"),
+      ...[...data.monthly_expenses, ...data.periodic_expenses]
+        .flatMap((r) => r.specials.map((s) => ({ r, s })))
+        .sort((a, b) => a.s.date.localeCompare(b.s.date))
+        .map(({ r, s }) => [s.date, r.description, category(r.category_id), person(r.person_id), text(`kind.${r.kind}`), s.amount, s.note]),
     ];
   }
   if (kind === "bookings") {

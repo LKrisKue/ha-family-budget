@@ -171,13 +171,13 @@ def _choice(options: tuple[str, ...]) -> Callable[[Any], str]:
 MAX_CHANGES = 200
 
 
-def _changes(value: Any) -> list[Row]:
+def _changes(value: Any, read: Callable[[Any], float] = _number) -> list[Row]:
     """Later amounts of a contract: from which month (stored as its first day) which amount applies, oldest first."""
     if value is None:
         return []
     if not isinstance(value, list) or len(value) > MAX_CHANGES or not all(isinstance(c, dict) for c in value):
         raise ValueError("Liste von Betragsänderungen erwartet")
-    changes = sorted(({"from": _month(c.get("from")), "amount": _number(c.get("amount"))} for c in value), key=lambda c: c["from"])
+    changes = sorted(({"from": _month(c.get("from")), "amount": read(c.get("amount"))} for c in value), key=lambda c: c["from"])
     if len({c["from"] for c in changes}) != len(changes):
         raise ValueError("zwei Beträge für denselben Monat")
     return changes
@@ -185,6 +185,87 @@ def _changes(value: Any) -> list[Row]:
 
 def _optional(read: Callable[[Any], Any]) -> Callable[[Any], Any]:
     return lambda value: None if value is None or value == "" else read(value)
+
+
+MAX_SPECIALS = 500
+
+
+def _signed(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not value:
+        raise ValueError("Betrag fehlt")
+    return _number(value) if value > 0 else -_number(-value)
+
+
+def _specials(value: Any) -> list[Row]:
+    """One-off payments of a contract, such as back payments or penalties; refunds are negative. Oldest first."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > MAX_SPECIALS or not all(isinstance(s, dict) for s in value):
+        raise ValueError("Liste von Sonderzahlungen erwartet")
+    specials = [
+        {
+            "id": _text(s.get("id"), 64),
+            "date": _day(s.get("date")),
+            "amount": _signed(s.get("amount")),
+            "note": _optional_text(s.get("note")),
+        }
+        for s in value
+    ]
+    if len({s["id"] for s in specials}) != len(specials):
+        raise ValueError("Eine Sonderzahlung kommt doppelt vor")
+    return sorted(specials, key=lambda s: s["date"])
+
+
+LOAN_TYPES = ("installment", "credit_line")
+# draw: money taken from a credit line; extra: additional repayment; balance: debt according to the bank
+LOAN_BOOKINGS = ("draw", "extra", "balance")
+MAX_LOAN_BOOKINGS = 1000
+
+
+def _rate(value: Any) -> float:
+    """Interest per year in percent."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 50:
+        raise ValueError("Zinssatz zwischen 0 und 50 % erwartet")
+    return round(float(value), 3)
+
+
+def _loan(value: Any) -> Row | None:
+    """What makes a monthly expense the instalment of a loan. The course of the debt is calculated from it."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not isinstance(value.get("interest"), dict):
+        raise ValueError("Kreditdaten sind unvollständig")
+    interest = value["interest"]
+    bookings = value.get("bookings") or []
+    if not isinstance(bookings, list) or len(bookings) > MAX_LOAN_BOOKINGS or not all(isinstance(b, dict) for b in bookings):
+        raise ValueError("Liste von Kreditbuchungen erwartet")
+    loan: Row = {
+        "type": _choice(LOAN_TYPES)(value.get("type")),
+        # The debt known for a day; everything later is calculated
+        "balance": _number(value.get("balance")),
+        "balance_date": _day(value.get("balance_date")),
+        "interest": {"amount": _rate(interest.get("amount")), "changes": _changes(interest.get("changes"), _rate)},
+        "payment_day": _integer(1, 31)(value.get("payment_day")),
+        "limit": _optional(_number)(value.get("limit")),
+        "bookings": sorted(
+            (
+                {
+                    "id": _text(b.get("id"), 64),
+                    "type": _choice(LOAN_BOOKINGS)(b.get("type")),
+                    "date": _day(b.get("date")),
+                    "amount": _number(b.get("amount")),
+                    "note": _optional_text(b.get("note")),
+                }
+                for b in bookings
+            ),
+            key=lambda b: b["date"],
+        ),
+    }
+    if loan["bookings"] and loan["bookings"][0]["date"] < loan["balance_date"]:
+        raise ValueError("Eine Kreditbuchung liegt vor der ersten Restschuld")
+    if len({b["id"] for b in loan["bookings"]}) != len(loan["bookings"]):
+        raise ValueError("Eine Kreditbuchung kommt doppelt vor")
+    return loan
 
 
 _CONTRACT = {
@@ -195,6 +276,7 @@ _CONTRACT = {
     # The first amount; later ones are in changes
     "amount": _number,
     "changes": _changes,
+    "specials": _specials,
     "valid_from": _optional(_day),
     "valid_until": _optional(_day),
     "notice_period_days": _optional(_integer(0, 730)),
@@ -203,9 +285,10 @@ _CONTRACT = {
 }
 _FIELDS: dict[str, dict[str, Callable[[Any], Any]]] = {
     "people": {"name": _text, "color": lambda v: 0 if v is None else _integer(0, 100)(v)},
-    "expense_categories": {"name": _text, "is_savings": _flag},
+    # limit: what may be spent per month
+    "expense_categories": {"name": _text, "is_savings": _flag, "limit": _optional(_number)},
     "income_categories": {"name": _text},
-    "monthly_expenses": _CONTRACT,
+    "monthly_expenses": {**_CONTRACT, "loan": _loan},
     "periodic_expenses": {**_CONTRACT, "interval_months": _integer(1, 60), "due_date": _day},
     "variable_expenses": {
         "category_id": _text,

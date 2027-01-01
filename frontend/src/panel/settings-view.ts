@@ -9,7 +9,7 @@ import { base } from "../styles/base.ts";
 import { ViewElement } from "./view-element.ts";
 
 const LISTS: Master[] = ["people", "expense_categories", "income_categories"];
-const CSV: CsvKind[] = ["expenses", "bookings", "income"];
+const CSV: CsvKind[] = ["expenses", "specials", "bookings", "income"];
 
 export class SettingsView extends ViewElement {
   static styles = [
@@ -69,7 +69,7 @@ export class SettingsView extends ViewElement {
       <section class="card">
         <h2>${t("csv.title")}</h2>
         <p class="soft">${t("csv.text")}</p>
-        <div class="btn-row">${CSV.filter((k) => k !== "bookings" || data.variable_expenses.length).map((k) => button(t(`csv.${k}`), () => csv(k)))}</div>
+        <div class="btn-row">${CSV.filter((k) => (k !== "bookings" || data.variable_expenses.length) && (k !== "specials" || [...data.monthly_expenses, ...data.periodic_expenses].some((r) => r.specials.length))).map((k) => button(t(`csv.${k}`), () => csv(k)))}</div>
       </section>`;
   }
 

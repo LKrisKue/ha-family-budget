@@ -97,9 +97,10 @@ export class YearChart extends LitElement {
     const slot = (width - LEFT) / 12;
     const bar = Math.min(24, slot * 0.62);
     const center = (i: number) => LEFT + slot * (i + 0.5);
-    const present = SERIES.filter((s) => months.some((m) => m[s] > 0));
+    const present = SERIES.filter((s) => months.some((m) => m[s]));
 
     const columns = months.map((m, i) => {
+      // A refund can make a part negative; it is in the legend, a column cannot show it
       const parts = present.filter((s) => m[s] > 0);
       let below = 0;
       return parts.map((s, n) => {
@@ -118,7 +119,7 @@ export class YearChart extends LitElement {
         @pointerleave=${(e: PointerEvent) => e.pointerType === "mouse" && (this.active = -1)}>
         <rect class="band" x=${LEFT + slot * shown} y=${TOP} width=${slot} height=${plot} rx="4"></rect>
         ${ticks.map((v) => svg`<line class="rule" x1=${LEFT} x2=${width} y1=${y(v)} y2=${y(v)}></line>
-          <text x=${LEFT - 8} y=${y(v) + 4} text-anchor="end">${format.axis(v)}</text>`)}
+          <text x=${LEFT - 8} y=${y(v) + 4} text-anchor="end">${format.axis(v, top)}</text>`)}
         ${columns}
         ${income
           ? svg`<polyline class="line" points=${points}></polyline>

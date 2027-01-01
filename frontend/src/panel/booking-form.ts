@@ -3,8 +3,10 @@ import { property, query, state } from "lit/decorators.js";
 import { categoriesByUse, categoryProgress, placesByUse } from "../lib/bookings.ts";
 import { isoDay } from "../lib/dates.ts";
 import { parseAmount } from "../lib/format.ts";
+import { limitsIn } from "../lib/limits.ts";
 import type { Kind, VariableExpense } from "../shared/types.ts";
 import { base } from "../styles/base.ts";
+import { limitRow, limitStyles } from "./limit-list.ts";
 import { ViewElement } from "./view-element.ts";
 
 const CHIPS = 8;
@@ -38,6 +40,7 @@ export class BookingForm extends ViewElement {
 
   static styles = [
     base,
+    limitStyles,
     css`
       form { display: flex; flex-direction: column; gap: var(--sp-4); }
       #amount { min-height: 60px; font-size: 1.75rem; font-weight: 600; }
@@ -126,6 +129,18 @@ export class BookingForm extends ViewElement {
     const { draft, format, t } = this;
     if (this.entry) return nothing;
     const month = this.date.slice(0, 7);
+    const limit = limitsIn(this.store.data!, month).find((s) => s.category.id === draft.category_id);
+    if (limit) {
+      const amount = parseAmount(draft.amount);
+      // The card already lists the limits; there only the effect of the purchase is news
+      if (this.compact && !amount) return nothing;
+      const after = limit.left - amount;
+      // What the purchase leaves, while it is being typed
+      const note = amount
+        ? html`<strong class="num ${after < -0.005 ? "limit__left--over" : ""}">${t(after < -0.005 ? "limit.after_over" : "limit.after", { amount: format.money(Math.abs(after)) })}</strong>`
+        : nothing;
+      return limitRow(limit, t, format, note);
+    }
     const { spent, average } = categoryProgress(this.store.data!.variable_expenses, draft.category_id, month);
     if (!spent && !average) return nothing;
     const name = this.store.data!.expense_categories.find((c) => c.id === draft.category_id)?.name ?? "";

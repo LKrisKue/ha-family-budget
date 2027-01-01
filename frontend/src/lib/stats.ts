@@ -1,5 +1,5 @@
 import type { Budget, Kind, Mode } from "../shared/types.ts";
-import { applies, calculate, dueInMonth, sum, type PerPerson } from "./calculations.ts";
+import { applies, calculate, dueInMonth, specialsIn, sum, type PerPerson } from "./calculations.ts";
 import { monthKey, shiftMonth } from "./dates.ts";
 import { amountIn } from "./prices.ts";
 
@@ -26,8 +26,9 @@ const sharesOf = (data: Budget, key: string, filter: StatsFilter, mode: Mode): S
     if ((filter.person && r.person_id !== filter.person) || (filter.kind && r.kind !== filter.kind)) return;
     if (amount) result.push({ type, category_id: r.category_id, person_id: r.person_id, amount, place });
   };
-  for (const r of data.monthly_expenses) if (applies(r, key)) add("monthly", r, amountIn(r, key));
+  for (const r of data.monthly_expenses) add("monthly", r, (applies(r, key) ? amountIn(r, key) : 0) + specialsIn(r, key));
   for (const r of data.periodic_expenses) {
+    add("periodic", r, specialsIn(r, key));
     if (applies(r, key)) add("periodic", r, mode === "accrual" ? amountIn(r, key) / r.interval_months : dueInMonth(r, key) ? amountIn(r, key) : 0);
   }
   if (data.household.variable_enabled) {
@@ -54,6 +55,13 @@ const collect = (shares: Share[], idOf: (s: Share) => string, nameOf: (id: strin
     bars.set(id, bar);
   }
   return [...bars.values()].filter((b) => b.total > 0.004).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+};
+
+/** What a month cost by category id, periodic expenses with their monthly share */
+export const spentByCategory = (data: Budget, key: string): Map<string, number> => {
+  const result = new Map<string, number>();
+  for (const s of sharesOf(data, key, { type: "", person: "", kind: "" }, "accrual")) result.set(s.category_id, (result.get(s.category_id) ?? 0) + s.amount);
+  return result;
 };
 
 export interface CategoryBar extends Bar {

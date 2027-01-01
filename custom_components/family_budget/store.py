@@ -79,6 +79,12 @@ class BudgetStore:
         for collection in ("monthly_expenses", "periodic_expenses"):
             for row in self.data[collection].values():
                 row.setdefault("changes", [])
+                row.setdefault("specials", [])
+        # … and nothing about one-off payments, loans and limits before 0.6.0
+        for row in self.data["monthly_expenses"].values():
+            row.setdefault("loan", None)
+        for row in self.data["expense_categories"].values():
+            row.setdefault("limit", None)
 
     def _serialize(self) -> dict[str, Any]:
         return {
@@ -145,9 +151,9 @@ class BudgetStore:
         old = self.data[collection].get(key) if key else None
         if key and old is None and not restore:
             raise BudgetError("not_found", "Der Eintrag wurde inzwischen gelöscht")
-        if old and "changes" in old and "changes" not in source:
-            # A panel from before an update is still open somewhere: it must not wipe the amounts it does not know
-            source = {**source, "changes": old["changes"]}
+        if old:
+            # Left out means unchanged: a panel from before an update must not wipe what it does not know
+            source = {**{field: old[field] for field in ("changes", "specials", "loan") if field in old}, **source}
         row = {"id": key or str(uuid4()), **self._read(collection, source)}
         if not restore:
             row["created_at"] = old["created_at"] if old else dt_util.utcnow().isoformat()
@@ -292,7 +298,7 @@ class BudgetStore:
 
         self.data["people"] = rows({"name": n, "color": i} for i, n in enumerate(names))
         self.data["expense_categories"] = rows(
-            {"name": n, "is_savings": savings} for n, savings in DEFAULT_EXPENSE_CATEGORIES
+            {"name": n, "is_savings": savings, "limit": None} for n, savings in DEFAULT_EXPENSE_CATEGORIES
         )
         self.data["income_categories"] = rows({"name": n} for n in DEFAULT_INCOME_CATEGORIES)
         self.household = {**self.household, "variable_enabled": True}
