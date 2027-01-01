@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { courseOf, lastYear, loansOf, netChange, totalCourse, type LoanContract } from "../src/lib/loans.ts";
+import { courseOf, lastYear, loansOf, netChange, planYears, totalCourse, type LoanContract } from "../src/lib/loans.ts";
+import { calculate } from "../src/lib/calculations.ts";
+import { asEntered, costIn, isCalculated } from "../src/lib/cost.ts";
 import type { Budget, Loan, LoanBooking, MonthlyExpense } from "../src/shared/types.ts";
 
 const loan = (o: Partial<Loan> = {}): Loan => ({
@@ -126,4 +128,46 @@ it("ends with the bank's last instalment when a new loan starts between two paym
   assert.equal(at(old, "2026-03"), 9602.96); // running for longer: a whole month
   assert.equal(c.paidOff, "2028-02");
   assert.ok(c.finalPayment > 430 && c.finalPayment < 438.71, String(c.finalPayment));
+});
+
+it("charges repayment and interest of a credit line apart", () => {
+  const line = { type: "credit_line" as const, balance: 5000, balance_date: "2026-06-30", payment_day: 30, interest: { amount: 9, changes: [] }, repayment: { percent: 2, amount: 50 } };
+  const r = contract(line, { amount: 80 });
+  // Entered before, calculated from the first payment day after the known debt
+  assert.deepEqual(["2026-05", "2026-06", "2026-07", "2026-08"].map((k) => costIn(r, k)), [80, 80, 137.5, 134.75]); // 100 + 37.50, 98 + 36.75
+  assert.deepEqual([isCalculated(r, "2026-06"), isCalculated(r, "2026-07")], [false, true]);
+  const c = courseOf(r, new Date(2026, 7, 15));
+  assert.deepEqual([at(c, "2026-07"), at(c, "2026-08")], [4900, 4802]);
+  assert.deepEqual(c.payments.get("2026-08"), { total: 134.75, interest: 36.75, ahead: true });
+  // Below 2,500 the minimum applies, so it ends; afterwards it costs nothing
+  assert.ok(c.paidOff && !c.endless);
+  assert.equal(costIn(r, "2050-01"), 0);
+  const late = [...c.payments].at(-2)![1];
+  assert.ok(Math.abs(late.total - late.interest - 50) < 0.001);
+  // A draw raises the next charge
+  const drawn = contract({ ...line, bookings: [booking("draw", "2026-07-30", 1000)] }, { amount: 80 });
+  assert.equal(costIn(drawn, "2026-08"), 162.25); // 118 + 44.25
+  // Fixed repayment
+  assert.equal(costIn(contract({ ...line, repayment: { percent: null, amount: 100 } }), "2026-08"), 136.75);
+  // It counts like that in the month, and stays when the loan is no longer calculated
+  const data = { household: { name: "", mode: "accrual", variable_enabled: false }, people: [{ id: "a", name: "A", color: 0 }], expense_categories: [{ id: "k", name: "K", is_savings: false, limit: null }],
+    income_categories: [], monthly_expenses: [r], periodic_expenses: [], variable_expenses: [], income: [], monthly_settlements: [] } as Budget;
+  assert.equal(calculate(data, "2026-08").sharedFixed.a, 134.75);
+  const kept = { ...r, ...asEntered(r, new Date(2026, 7, 15)), loan: null };
+  assert.deepEqual(["2026-06", "2026-07", "2026-08", "2026-09"].map((k) => costIn(kept, k)), [80, 137.5, 134.75, 134.75]);
+});
+
+it("lists the repayment plan by year", () => {
+  const r = contract({ bookings: [booking("extra", "2026-06-15", 500)] });
+  const c = courseOf(r, start);
+  const plan = planYears(c.months);
+  assert.deepEqual(plan.map((y) => y.year), ["2026", "2027"]); // the extra repayment ends it before 2028
+  // Everything borrowed is repaid, and the interest is what the course says
+  const sum = (f: "repaid" | "interest") => plan.reduce((a, y) => a + y[f], 0);
+  assert.ok(Math.abs(sum("repaid") - 10_000) < 0.01, String(sum("repaid")));
+  assert.ok(Math.abs(sum("interest") - c.interestAhead) < 0.01);
+  assert.equal(plan[0].months[0].key, "2026-02"); // nothing was paid in January
+  const june = plan[0].months.find((m) => m.key === "2026-06")!;
+  assert.ok(june.extra === 500 && Math.abs(june.repaid + june.interest - 938.71) < 0.01);
+  assert.equal(plan[1].balance, 0);
 });

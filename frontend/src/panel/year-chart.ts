@@ -12,7 +12,7 @@ const LEFT = 56;
 const GAP = 2;
 
 /** Rounded only at the end away from the baseline */
-const column = (x: number, y: number, w: number, h: number, rounded: boolean): string => {
+export const column = (x: number, y: number, w: number, h: number, rounded: boolean): string => {
   const r = rounded ? Math.min(4, h, w / 2) : 0;
   return `M${x} ${y + h}V${y + r}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}V${y + h}z`;
 };

@@ -1,4 +1,4 @@
-import type { AmountChange } from "../shared/types.ts";
+import type { AmountChange, MonthlyExpense } from "../shared/types.ts";
 import { shiftMonth } from "./dates.ts";
 
 /** A contract's amounts over time */
@@ -42,3 +42,7 @@ export const addPast = (r: Prices, key: string, before: number): Prices =>
   changeFrom(correctIn(r, shiftMonth(key, -1), before), key, amountIn(r, key));
 
 export const withoutChange = (r: Prices, from: string): Prices => tidy({ amount: r.amount, changes: r.changes.filter((c) => c.from !== from) });
+
+/** Is the contract valid in the month? Empty bounds mean "unlimited". */
+export const applies = (r: Pick<MonthlyExpense, "valid_from" | "valid_until">, key: string): boolean =>
+  (!r.valid_from || r.valid_from.slice(0, 7) <= key) && (!r.valid_until || r.valid_until.slice(0, 7) >= key);

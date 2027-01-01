@@ -1,7 +1,6 @@
 import type { Budget, Loan, MonthlyExpense } from "../shared/types.ts";
-import { applies } from "./calculations.ts";
 import { monthOf, parseDay, shiftMonth } from "./dates.ts";
-import { amountIn } from "./prices.ts";
+import { amountIn, applies } from "./prices.ts";
 
 /** A monthly expense that pays off a loan */
 export type LoanContract = MonthlyExpense & { loan: Loan };
@@ -41,9 +40,28 @@ export interface LoanMonth {
   forecast: boolean;
 }
 
+/** What was or will be paid in a month */
+export interface PlanMonth extends LoanMonth {
+  /** Additional repayments included */
+  repaid: number;
+  interest: number;
+  extra: number;
+  drawn: number;
+}
+
+/** What is charged on a payment day */
+export interface LoanPayment {
+  total: number;
+  interest: number;
+  /** Still to come */
+  ahead: boolean;
+}
+
 export interface LoanCourse {
   /** From the month of the known debt until it is paid off, the contract ends or nothing more is to be expected */
-  months: LoanMonth[];
+  months: PlanMonth[];
+  /** By month */
+  payments: Map<string, LoanPayment>;
   /** Debt today */
   balance: number;
   /** What happened until today, by month */
@@ -100,7 +118,8 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
   }
 
   const past = new Map<string, Movement>();
-  const months: LoanMonth[] = [];
+  const months: PlanMonth[] = [];
+  const payments = new Map<string, LoanPayment>();
   let balanceToday = begin <= now ? balance : 0;
   let interestAhead = 0;
   let paidOff: string | null = null;
@@ -113,6 +132,7 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
     const { year, month } = parseDay(`${key}-01`);
     const start = (year * 12 + month) * 30;
     const rate = amountIn(loan.interest, key);
+    const paidNow = { repaid: 0, interest: 0, extra: 0, drawn: 0 };
     const passTo = (day: number): void => {
       accrued += (balance * rate * (day - clock)) / 36_000;
       clock = day;
@@ -125,6 +145,11 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
         run: () => {
           const before = balance;
           balance = b.type === "draw" ? cents(balance + b.amount) : b.type === "extra" ? cents(Math.max(0, balance - b.amount)) : b.amount;
+          if (b.type === "draw") paidNow.drawn += b.amount;
+          if (b.type === "extra") {
+            paidNow.extra += before - balance;
+            paidNow.repaid += before - balance;
+          }
           return b.type === "draw" ? { drawn: b.amount } : b.type === "extra" ? { repaid: before - balance } : { adjusted: balance - before };
         },
       }));
@@ -137,11 +162,18 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
           const interest = cents(accrued);
           accrued = 0;
           const owed = balance + interest;
-          const due = applies(contract, key) ? amountIn(contract, key) : 0;
+          const due = !applies(contract, key)
+            ? 0
+            : loan.repayment
+              ? cents(interest + Math.min(balance, Math.max(loan.repayment.amount, (balance * (loan.repayment.percent ?? 0)) / 100)))
+              : amountIn(contract, key);
           // Banks settle the last cents with the last instalment
           const paid = due && owed - due < 1 ? owed : due;
           const before = balance;
           balance = cents(owed - paid);
+          paidNow.interest += Math.min(interest, paid);
+          paidNow.repaid += Math.max(0, paid - interest);
+          payments.set(key, { total: paid, interest: Math.min(interest, paid), ahead: payday > now });
           if (before > 0 && balance < CENT) finalPayment = cents(paid);
           // Interest that is not covered adds to the debt: a negative repayment
           return { interest, repaid: before - balance };
@@ -158,7 +190,7 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
       } else interestAhead += movement.interest ?? 0;
     }
     passTo(start + 30);
-    months.push({ key, balance, forecast: key >= nowKey });
+    months.push({ key, balance, forecast: key >= nowKey, ...paidNow });
 
     if (key < nowKey || key < lastBooking) continue;
     if (balance < CENT) {
@@ -169,7 +201,7 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
       break;
     }
     if (contract.valid_until && contract.valid_until.slice(0, 7) <= key) break;
-    const covered = amountIn(contract, key) > (balance * rate) / 1200;
+    const covered = loan.repayment ? applies(contract, key) : amountIn(contract, key) > (balance * rate) / 1200;
     const later = key < lastChange || (loan.interest.changes.at(-1)?.from.slice(0, 7) ?? "") > key || (!!contract.valid_from && contract.valid_from.slice(0, 7) > key);
     if ((!covered && !later) || i > MAX_MONTHS_AHEAD) {
       endless = true;
@@ -178,6 +210,7 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
   }
   return {
     months,
+    payments,
     balance: balanceToday,
     past,
     paidOff,
@@ -186,6 +219,17 @@ export function courseOf(contract: LoanContract, today: Date): LoanCourse {
     endless,
     interestAhead: cents(interestAhead),
   };
+}
+
+/** The plan by year, from the first month in which something was paid or drawn to the last */
+export function planYears(months: PlanMonth[]): { year: string; repaid: number; interest: number; balance: number; months: PlanMonth[] }[] {
+  const moved = (m: PlanMonth) => m.repaid + m.interest + m.drawn > 0;
+  const used = months.slice(Math.max(0, months.findIndex(moved)), months.findLastIndex(moved) + 1);
+  return [...new Set(used.map((m) => m.key.slice(0, 4)))].map((year) => {
+    const own = used.filter((m) => m.key.startsWith(year));
+    const total = (field: "repaid" | "interest") => cents(own.reduce((a, m) => a + m[field], 0));
+    return { year, repaid: total("repaid"), interest: total("interest"), balance: own.at(-1)!.balance, months: own };
+  });
 }
 
 const WINDOW = 12;

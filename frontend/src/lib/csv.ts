@@ -1,7 +1,7 @@
 import type { Budget } from "../shared/types.ts";
 import { nextDueDate } from "./calculations.ts";
 import { isoDay, monthOf } from "./dates.ts";
-import { amountIn } from "./prices.ts";
+import { costIn } from "./cost.ts";
 
 type Cell = string | number | null;
 
@@ -51,7 +51,7 @@ export const csvRows = (data: Budget, kind: CsvKind, text: Text, today: Date): C
         .map((r) => [r.date, category(r.category_id), r.place, person(r.person_id), text(`kind.${r.kind}`), r.amount, r.note]),
     ];
   }
-  const now = (r: Budget["monthly_expenses"][number]) => amountIn(r, monthOf(today));
+  const now = (r: Budget["monthly_expenses"][number]) => costIn(r, monthOf(today));
   const common = (r: Budget["monthly_expenses"][number]) => [r.description, category(r.category_id), person(r.person_id), text(`kind.${r.kind}`), now(r)];
   // "80.00, 2026-03: 95.00"
   const prices = (r: Budget["monthly_expenses"][number]) => [r.amount.toFixed(2), ...r.changes.map((c) => `${c.from.slice(0, 7)}: ${c.amount.toFixed(2)}`)].join(", ");

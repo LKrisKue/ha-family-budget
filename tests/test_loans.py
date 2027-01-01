@@ -64,6 +64,9 @@ async def test_loan_is_stored_and_survives(hass, entry, client) -> None:
         {"bookings": [{"id": "x", "type": "gift", "date": "2026-10-30", "amount": 1}]},
         {"bookings": [LOAN["bookings"][0]] * 2},
         {"bookings": ["x"]},
+        {"repayment": 2},
+        {"repayment": {"percent": 2, "amount": 0}},
+        {"repayment": {"percent": 51, "amount": 50}},
     ],
 )
 async def test_broken_loan_changes_nothing(entry, client, change) -> None:
@@ -71,6 +74,13 @@ async def test_broken_loan_changes_nothing(entry, client, change) -> None:
     before = copy.deepcopy(rows)
     assert (await _save(client, rows, loan={**LOAN, **change}))["error"]["code"] == "invalid"
     assert rows == before
+
+
+async def test_repayment_apart_from_interest(entry, client) -> None:
+    rows = entry.runtime_data.data["monthly_expenses"]
+    assert (await _save(client, rows, loan=LOAN))["result"]["loan"]["repayment"] is None
+    for repayment in ({"percent": 2.0, "amount": 50.0}, {"percent": None, "amount": 100.0}):
+        assert (await _save(client, rows, loan={**LOAN, "repayment": repayment}))["result"]["loan"]["repayment"] == repayment
 
 
 def test_only_monthly_expenses_have_loans(backup) -> None:

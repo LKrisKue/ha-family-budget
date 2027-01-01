@@ -1,6 +1,7 @@
 import type { Budget, Kind, Mode } from "../shared/types.ts";
 import { applies, calculate, dueInMonth, specialsIn, sum, type PerPerson } from "./calculations.ts";
 import { monthKey, shiftMonth } from "./dates.ts";
+import { costIn } from "./cost.ts";
 import { amountIn } from "./prices.ts";
 
 export type ExpenseType = "monthly" | "periodic" | "variable";
@@ -26,7 +27,7 @@ const sharesOf = (data: Budget, key: string, filter: StatsFilter, mode: Mode): S
     if ((filter.person && r.person_id !== filter.person) || (filter.kind && r.kind !== filter.kind)) return;
     if (amount) result.push({ type, category_id: r.category_id, person_id: r.person_id, amount, place });
   };
-  for (const r of data.monthly_expenses) add("monthly", r, (applies(r, key) ? amountIn(r, key) : 0) + specialsIn(r, key));
+  for (const r of data.monthly_expenses) add("monthly", r, (applies(r, key) ? costIn(r, key) : 0) + specialsIn(r, key));
   for (const r of data.periodic_expenses) {
     add("periodic", r, specialsIn(r, key));
     if (applies(r, key)) add("periodic", r, mode === "accrual" ? amountIn(r, key) / r.interval_months : dueInMonth(r, key) ? amountIn(r, key) : 0);

@@ -53,6 +53,12 @@ export interface LoanBooking {
   note: string | null;
 }
 
+/** A share of the debt with a minimum, or without a percentage a fixed amount */
+export interface LoanRepayment {
+  percent: number | null;
+  amount: number;
+}
+
 /** Makes a monthly expense the instalment of a loan */
 export interface Loan {
   type: "installment" | "credit_line";
@@ -65,6 +71,8 @@ export interface Loan {
   payment_day: number;
   /** Of a credit line */
   limit: number | null;
+  /** Repayment charged apart from the interest; without it the contract's amount contains both */
+  repayment?: LoanRepayment | null;
   /** Oldest first */
   bookings: LoanBooking[];
 }

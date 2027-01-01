@@ -3,7 +3,7 @@ import { property, state } from "lit/decorators.js";
 import { byNewest, groupByDay } from "../lib/bookings.ts";
 import { cancellationDeadline, nextDueDate, specialsIn, status } from "../lib/calculations.ts";
 import { lastDayOf, toDate } from "../lib/dates.ts";
-import { amountIn } from "../lib/prices.ts";
+import { costIn, isCalculated } from "../lib/cost.ts";
 import { personColor } from "../lib/persons.ts";
 import type { TextKey } from "../shared/i18n.ts";
 import { icon, mdiDelete, mdiPlus } from "../shared/icons.ts";
@@ -31,7 +31,7 @@ type Open =
   | { sheet: "booking"; entry?: VariableExpense };
 
 const isPeriodic = (r: Contract): r is PeriodicExpense => "interval_months" in r;
-const perMonth = (r: Contract, month: string): number => amountIn(r, month) / (isPeriodic(r) ? r.interval_months : 1);
+const perMonth = (r: Contract, month: string): number => costIn(r, month) / (isPeriodic(r) ? r.interval_months : 1);
 
 export class ExpensesView extends ViewElement {
   /** Coming from the statistics: start with the entries of this category */
@@ -111,7 +111,7 @@ export class ExpensesView extends ViewElement {
     const today = new Date();
     const compare: Record<keyof typeof SORTS, (a: Contract, b: Contract) => number> = {
       description: (a, b) => a.description.localeCompare(b.description),
-      amount: (a, b) => amountIn(b, this.store.month) - amountIn(a, this.store.month),
+      amount: (a, b) => costIn(b, this.store.month) - costIn(a, this.store.month),
       category: (a, b) => this.categoryName(a.category_id).localeCompare(this.categoryName(b.category_id)),
       due: (a, b) =>
         isPeriodic(a) && isPeriodic(b) ? nextDueDate(a, today).getTime() - nextDueDate(b, today).getTime() : 0,
@@ -176,11 +176,11 @@ export class ExpensesView extends ViewElement {
     const today = new Date();
     const deadline = status(r, this.store.month) === "active" ? cancellationDeadline(r, today) : null;
     const special = specialsIn(r, this.store.month);
-    const next = r.changes.find((c) => c.from.slice(0, 7) > this.store.month);
+    const next = r.changes.find((c) => c.from.slice(0, 7) > this.store.month && !isCalculated(r, c.from.slice(0, 7)));
     return html`<li class="row">
       <button type="button" class="row__main" @click=${() => (this.open = { sheet: "contract", entry: r })}>
         <span class="row__title">${r.description}</span>
-        <span class="row__amount num">${format.money(amountIn(r, this.store.month))}</span>
+        <span class="row__amount num">${format.money(costIn(r, this.store.month))}</span>
         <span class="meta soft small">
           ${special ? html`<strong>${t(special < 0 ? "special.refund_in" : "special.in", { amount: format.money(Math.abs(special)) })}</strong>` : nothing}
           ${this.person(r.person_id)}<span>${t(`kind.${r.kind}`)}</span><span>${this.categoryName(r.category_id)}</span>

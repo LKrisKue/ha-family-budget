@@ -229,6 +229,17 @@ def _rate(value: Any) -> float:
     return round(float(value), 3)
 
 
+def _repayment(value: Any) -> Row:
+    """Charged apart from the interest: a share of the debt with a minimum, or a fixed amount."""
+    if not isinstance(value, dict):
+        raise ValueError("Tilgung ist unvollständig")
+    repayment = {"percent": _optional(_rate)(value.get("percent")), "amount": _number(value.get("amount"))}
+    # A share alone would never get to zero
+    if not repayment["amount"]:
+        raise ValueError("Die Tilgung braucht einen Betrag")
+    return repayment
+
+
 def _loan(value: Any) -> Row | None:
     """What makes a monthly expense the instalment of a loan. The course of the debt is calculated from it."""
     if value is None:
@@ -247,6 +258,7 @@ def _loan(value: Any) -> Row | None:
         "interest": {"amount": _rate(interest.get("amount")), "changes": _changes(interest.get("changes"), _rate)},
         "payment_day": _integer(1, 31)(value.get("payment_day")),
         "limit": _optional(_number)(value.get("limit")),
+        "repayment": _optional(_repayment)(value.get("repayment")),
         "bookings": sorted(
             (
                 {

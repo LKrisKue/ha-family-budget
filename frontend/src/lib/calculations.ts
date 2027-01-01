@@ -1,12 +1,11 @@
 import type { Budget, Kind, MonthlyExpense, PeriodicExpense, Person } from "../shared/types.ts";
 import { addMonths, monthOf, parseDay, startOfDay, toDate } from "./dates.ts";
-import { amountIn } from "./prices.ts";
+import { costIn } from "./cost.ts";
+import { amountIn, applies } from "./prices.ts";
 
 // ─── Contracts and due dates ───────────────────────────────────────────────
 
-/** Is the contract valid in the month? Empty bounds mean "unlimited". */
-export const applies = (r: Pick<MonthlyExpense, "valid_from" | "valid_until">, key: string): boolean =>
-  (!r.valid_from || r.valid_from.slice(0, 7) <= key) && (!r.valid_until || r.valid_until.slice(0, 7) >= key);
+export { applies };
 
 /** One-off payments of a contract in a month. They count even when the contract has ended: back payments come late. */
 export const specialsIn = (r: Pick<MonthlyExpense, "specials">, key: string): number =>
@@ -121,7 +120,7 @@ export function calculate(data: Budget, key: string): MonthResult {
   };
 
   for (const r of data.income) if (r.month.slice(0, 7) === key) income[r.person_id] += r.amount;
-  for (const r of data.monthly_expenses) book(fixed, r, (applies(r, key) ? amountIn(r, key) : 0) + specialsIn(r, key));
+  for (const r of data.monthly_expenses) book(fixed, r, (applies(r, key) ? costIn(r, key) : 0) + specialsIn(r, key));
   for (const r of data.periodic_expenses) {
     book(periodic, r, specialsIn(r, key));
     if (!applies(r, key)) continue;

@@ -4,6 +4,7 @@ import { isoDay, monthOf, shiftMonth, toDate } from "../lib/dates.ts";
 import { parseAmount } from "../lib/format.ts";
 import { addMovements, courseOf, lastYear, loansOf, netChange, totalCourse, type LoanContract, type LoanCourse, type Movement } from "../lib/loans.ts";
 import { personColor } from "../lib/persons.ts";
+import { asEntered, costIn } from "../lib/cost.ts";
 import { amountIn } from "../lib/prices.ts";
 import { icon, mdiDelete, mdiPlus } from "../shared/icons.ts";
 import { newId } from "../shared/id.ts";
@@ -125,7 +126,7 @@ export class LoansView extends ViewElement {
       <span class="meta soft small">
         <span class="person" style="--person:${personColor(person?.color ?? 0)}">${person?.name ?? "—"}</span>
         <span>${t(`loan.${r.loan.type}`)}</span><span>${format.plain(amountIn(r.loan.interest, monthOf(today)))} %</span>
-        <span>${t("loan.instalment", { amount: format.money(amountIn(r, monthOf(today))) })}</span>
+        <span>${t("loan.instalment", { amount: format.money(costIn(r, monthOf(today))) })}</span>
         ${r.loan.limit ? html`<span>${t("loan.available", { amount: format.money(Math.max(0, r.loan.limit - c.balance)) })}</span>` : nothing}
       </span>
       <span class="line small">${this.outlook(r, c)}</span>
@@ -170,6 +171,18 @@ export class LoansView extends ViewElement {
     });
   }
 
+  /** The two debits of the next payment day */
+  private nextPayment(r: LoanContract, c: LoanCourse) {
+    const next = r.loan.repayment && [...c.payments].find(([, p]) => p.ahead);
+    if (!next) return nothing;
+    const [key, { total, interest }] = next;
+    const { t, format } = this;
+    return html`<div class="group"><h3>${t("loan.next_payment", { month: format.month(key) })}</h3><dl class="facts">
+      <dt>${t("loan.repayment")}</dt><dd class="num">${format.money(total - interest)}</dd>
+      <dt>${t("loan.interest_paid")}</dt><dd class="num">${format.money(interest)}</dd>
+      <dt class="sum">${t("loan.together")}</dt><dd class="num sum">${format.money(total)}</dd></dl></div>`;
+  }
+
   private detail(r: LoanContract, today: Date) {
     const { t, format, adding } = this;
     const c = courseOf(r, today);
@@ -198,6 +211,9 @@ export class LoansView extends ViewElement {
         : nothing}
       <fb-debt-chart .months=${c.months.filter((m) => m.key <= until)} .t=${t} .format=${format}></fb-debt-chart>
       <div class="group"><h3>${this.since([r], today)}</h3><p class="small">${this.drawnAgain(r, movement)}</p>${this.facts(movement)}</div>
+      ${this.nextPayment(r, c)}
+      ${c.payments.size ? html`<div class="group"><h3>${t("loan.plan")}</h3><p class="soft small">${t("loan.plan_help")}</p>
+        <fb-loan-plan .months=${c.months} .t=${t} .format=${format}></fb-loan-plan></div>` : nothing}
       ${c.interestAhead > 0 && !c.endless ? html`<p class="soft small">${t("loan.interest_ahead", { amount: format.money(c.interestAhead) })}</p>` : nothing}
       ${r.loan.bookings.length
         ? html`<div class="group"><h3>${t("loan.bookings")}</h3><ul class="bookings">${[...r.loan.bookings].reverse().map(
@@ -219,8 +235,8 @@ export class LoansView extends ViewElement {
     const r = "id" in open ? contracts.find((x) => x.id === open.id) : undefined;
     if (open.sheet !== "new" && !r) return nothing;
     const stop = async () => {
-      const { loan } = r!;
-      const put = (value: typeof loan | null) => store.patchContract("monthly_expenses", r!.id, { loan: value });
+      const { loan, amount, changes } = r!;
+      const put = (value: typeof loan | null) => store.patchContract("monthly_expenses", r!.id, { loan: value, ...(value ? { amount, changes } : asEntered(r!, today)) });
       if (await store.attempt(() => put(null), { text: t("loan.stopped", { name: r!.description }), undo: () => put(loan) })) this.closeSheet();
     };
     const heading = open.sheet === "new" ? t("loan.new") : open.sheet === "edit" ? t("loan.edit") : open.sheet === "stop" ? t("loan.stop") : r!.description;

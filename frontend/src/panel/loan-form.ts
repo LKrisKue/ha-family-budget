@@ -3,10 +3,14 @@ import { property, state } from "lit/decorators.js";
 import { isoDay, monthOf, shiftMonth } from "../lib/dates.ts";
 import { parseAmount, parseRate } from "../lib/format.ts";
 import type { LoanContract } from "../lib/loans.ts";
+import { asEntered } from "../lib/cost.ts";
 import { amountIn, changeFrom } from "../lib/prices.ts";
-import type { Loan, MonthlyExpense } from "../shared/types.ts";
+import type { Loan, LoanRepayment, MonthlyExpense } from "../shared/types.ts";
 import { base } from "../styles/base.ts";
 import { ViewElement } from "./view-element.ts";
+
+/** One amount with the interest in it, or the repayment as a share or a fixed amount with the interest on top */
+type Charge = "total" | "percent" | "fixed";
 
 /** Turns a monthly expense into a loan, or changes one. Fires "done" when the sheet may close. */
 export class LoanForm extends ViewElement {
@@ -20,6 +24,10 @@ export class LoanForm extends ViewElement {
   @state() private rateFrom = monthOf(new Date());
   @state() private day = 1;
   @state() private limit = "";
+  /** What is charged every month */
+  @state() private charge: Charge = "total";
+  @state() private percent = "";
+  @state() private repayment = "";
   /** First and last instalment are the period of the expense */
   @state() private from = "";
   @state() private until = "";
@@ -39,6 +47,11 @@ export class LoanForm extends ViewElement {
     this.rate = format.plain(this.currentRate);
     this.day = loan.payment_day;
     this.limit = loan.limit ? format.decimal(loan.limit) : "";
+    if (loan.repayment) {
+      this.charge = loan.repayment.percent === null ? "fixed" : "percent";
+      this.percent = format.plain(loan.repayment.percent ?? 2);
+      this.repayment = format.decimal(loan.repayment.amount);
+    }
     this.from = entry.valid_from ?? "";
     this.until = entry.valid_until ?? "";
   }
@@ -57,6 +70,20 @@ export class LoanForm extends ViewElement {
     const picked = this.candidates.find((r) => r.id === id);
     this.from = picked?.valid_from ?? "";
     this.until = picked?.valid_until ?? "";
+  }
+
+  private setCharge(charge: Charge): void {
+    this.charge = charge;
+    // Common terms of a credit line, to be overwritten
+    if (charge === "percent") {
+      this.percent ||= this.format.plain(2);
+      this.repayment ||= this.format.decimal(50);
+    }
+  }
+
+  private get chosenRepayment(): LoanRepayment | null {
+    if (this.type !== "credit_line" || this.charge === "total") return null;
+    return { percent: this.charge === "percent" ? parseRate(this.percent) : null, amount: parseAmount(this.repayment) };
   }
 
   private get rateChanged(): boolean {
@@ -82,10 +109,13 @@ export class LoanForm extends ViewElement {
       interest,
       payment_day: this.day,
       limit: this.type === "credit_line" && parseAmount(this.limit) ? parseAmount(this.limit) : null,
+      repayment: this.chosenRepayment,
       bookings: entry?.loan.bookings ?? [],
     };
+    // Back to an entered amount: the months so far keep what was calculated
+    const prices = entry?.loan.repayment && !loan.repayment ? asEntered(entry, new Date()) : {};
     this.busy = true;
-    const ok = await store.attempt(() => store.patchContract("monthly_expenses", this.contractId, { loan, valid_from: this.from || null, valid_until: this.until || null }));
+    const ok = await store.attempt(() => store.patchContract("monthly_expenses", this.contractId, { ...prices, loan, valid_from: this.from || null, valid_until: this.until || null }));
     this.busy = false;
     if (ok) this.dispatchEvent(new CustomEvent("done"));
   };
@@ -136,7 +166,22 @@ export class LoanForm extends ViewElement {
         ${this.type === "credit_line"
           ? html`<label class="field">${t("loan.limit")}
               <input class="input input--amount" inputmode="decimal" autocomplete="off" placeholder=${format.decimal(0)}
-                .value=${this.limit} @input=${(e: Event) => (this.limit = value(e))} /></label>`
+                .value=${this.limit} @input=${(e: Event) => (this.limit = value(e))} /></label>
+            <label class="field wide">${t("loan.charge")}
+              <select class="input" @change=${(e: Event) => this.setCharge(value(e) as Charge)}>
+                ${(["total", "percent", "fixed"] as const).map((k) => html`<option value=${k} .selected=${k === this.charge}>${t(`loan.charge_${k}`)}</option>`)}
+              </select></label>
+            ${this.charge === "percent"
+              ? html`<label class="field">${t("loan.percent")}
+                  <input class="input input--amount" required inputmode="decimal" autocomplete="off" pattern="\\s*[0-9]{1,2}([.,][0-9]{1,3})?\\s*%?\\s*"
+                    .value=${this.percent} @input=${(e: Event) => (this.percent = value(e))} /></label>`
+              : nothing}
+            ${this.charge === "total"
+              ? nothing
+              : html`<label class="field">${t(this.charge === "percent" ? "loan.minimum" : "loan.fixed")}
+                  <input class="input input--amount" required inputmode="decimal" autocomplete="off" pattern=".*[1-9].*" placeholder=${format.decimal(0)}
+                    .value=${this.repayment} @input=${(e: Event) => (this.repayment = value(e))} /></label>
+                <p class="soft small wide">${t("loan.charge_help")}</p>`}`
           : nothing}
         <label class="field">${t("loan.from")}
           <input class="input" type="date" .value=${this.from} @input=${(e: Event) => (this.from = value(e))} /></label>

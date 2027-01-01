@@ -2,6 +2,7 @@ import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
 import { cancellationDeadline } from "../lib/calculations.ts";
+import { costIn, isCalculated } from "../lib/cost.ts";
 import { shiftMonth } from "../lib/dates.ts";
 import { parseAmount } from "../lib/format.ts";
 import { addPast, amountIn, changeFrom, correctIn, inForceSince, withoutChange, type Prices } from "../lib/prices.ts";
@@ -73,7 +74,7 @@ export class ContractForm extends ViewElement {
     const data = this.store.data!;
     const periodic = { interval_months: 12, due_date: `${this.store.month}-01` };
     this.draft = this.entry
-      ? { ...periodic, ...this.entry, amount: this.format.decimal(amountIn(this.entry, this.store.month)) }
+      ? { ...periodic, ...this.entry, amount: this.format.decimal(costIn(this.entry, this.store.month)) }
       : {
           ...periodic,
           description: "",
@@ -101,8 +102,13 @@ export class ContractForm extends ViewElement {
     );
   }
 
+  /** Repayment and interest of a credit line: the amount comes from the loan */
+  private get calculated(): boolean {
+    return !!this.entry && isCalculated(this.entry, this.store.month);
+  }
+
   private get amountChanged(): boolean {
-    return !!this.entry && parseAmount(this.draft.amount) !== amountIn(this.prices, this.store.month);
+    return !!this.entry && !this.calculated && parseAmount(this.draft.amount) !== amountIn(this.prices, this.store.month);
   }
 
   /** The amounts to be saved */
@@ -264,7 +270,7 @@ export class ContractForm extends ViewElement {
             .value=${draft.description} @input=${(e: Event) => this.set({ description: value(e) })} />
         </label>
         <label class="field">${t("field.amount")}
-          <input class="input input--amount" required inputmode="decimal" autocomplete="off" pattern=".*[0-9].*" placeholder=${this.format.decimal(0)}
+          <input class="input input--amount" required ?readonly=${this.calculated} inputmode="decimal" autocomplete="off" pattern=".*[0-9].*" placeholder=${this.format.decimal(0)}
             .value=${draft.amount} @input=${(e: Event) => this.set({ amount: value(e) })} />
         </label>
         <label class="field">${t("field.category")}
@@ -293,7 +299,7 @@ export class ContractForm extends ViewElement {
               </label>`
           : nothing}
       </div>
-      ${this.priceChoice()}${this.history()}${this.pastChange()}
+      ${this.calculated ? html`<p class="soft">${t("contract.calculated")}</p>` : html`${this.priceChoice()}${this.history()}${this.pastChange()}`}
       ${periodic && parseAmount(draft.amount)
         ? html`<p class="soft">${t("contract.provision", { amount: this.format.money(parseAmount(draft.amount) / draft.interval_months) })}</p>`
         : nothing}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "family_budget"
-VERSION = "0.6.2"
+VERSION = "0.7.0"
 
 STORAGE_VERSION = 1
 
