@@ -110,6 +110,7 @@ Zahler und Typ. Das gilt auch, wenn der Vertrag schon beendet ist. Eigene CSV-Da
 Ändert sich der Betrag eines Vertrags, fragt das Formular, ab welchem Monat der neue gilt. Frühere Monate behalten den
 bisherigen Betrag, auch künftige Änderungen lassen sich schon eintragen. „Nur eine Korrektur“ berichtigt den Betrag
 dagegen rückwirkend. Der Betragsverlauf steht im Vertrag; dort lässt sich eine Änderung auch wieder entfernen.
+Steht schon der heutige Betrag im Vertrag, ergänzt „Frühere Preisänderung nachtragen“, was davor galt und ab wann.
 Bei periodischen Ausgaben zählt der Betrag, der im jeweiligen Monat gilt.
 
 Die alte Haushaltsrechnung kennt keinen Verlauf: Aus einer hier gespeicherten Sicherung liest sie nur den ersten Betrag.

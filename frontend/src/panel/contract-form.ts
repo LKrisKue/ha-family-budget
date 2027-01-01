@@ -4,7 +4,7 @@ import { live } from "lit/directives/live.js";
 import { cancellationDeadline } from "../lib/calculations.ts";
 import { shiftMonth } from "../lib/dates.ts";
 import { parseAmount } from "../lib/format.ts";
-import { amountIn, changeFrom, correctIn, inForceSince, withoutChange, type Prices } from "../lib/prices.ts";
+import { addPast, amountIn, changeFrom, correctIn, inForceSince, withoutChange, type Prices } from "../lib/prices.ts";
 import type { TextKey } from "../shared/i18n.ts";
 import { icon, mdiDelete } from "../shared/icons.ts";
 import type { Contract, Kind } from "../shared/types.ts";
@@ -48,6 +48,8 @@ export class ContractForm extends ViewElement {
   @state() private prices: Prices = { amount: 0, changes: [] };
   /** Month from which the typed amount applies; empty means it corrects the present one */
   @state() private from = "";
+  /** A change that was missed: the amount before it and the month it came */
+  @state() private past = { before: "", from: "" };
   @state() private busy = false;
 
   static styles = [
@@ -59,6 +61,8 @@ export class ContractForm extends ViewElement {
       .option input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--accent); }
       .option .soft { display: block; }
       .option .input { margin: var(--sp-1) 0; }
+      summary { width: fit-content; padding: var(--sp-3) 0; color: var(--ink-soft); font-weight: 600; cursor: pointer; }
+      .past { padding-top: var(--sp-3); }
       .history li { display: grid; grid-template-columns: 1fr auto 44px; align-items: center; gap: var(--sp-2); min-height: 44px; }
       .history li + li { border-top: 1px solid var(--border); }
     `,
@@ -159,6 +163,44 @@ export class ContractForm extends ViewElement {
     </div>`;
   }
 
+  private get pastMonths(): string[] {
+    return this.months.filter((key) => key <= this.store.month).reverse();
+  }
+
+  /** Takes over a missed change. The amount on screen stays as it is. */
+  private enterPast = (): void => {
+    const before = parseAmount(this.past.before);
+    const from = this.past.from || this.pastMonths[0];
+    if (!before || !from) return;
+    this.prices = addPast(this.prices, from, before);
+    this.past = { before: "", from: "" };
+  };
+
+  private pastChange() {
+    const { t, format, past, pastMonths } = this;
+    if (!this.entry || !pastMonths.length) return nothing;
+    const from = past.from || pastMonths[0];
+    return html`<details>
+      <summary>${t("price.past")}</summary>
+      <div class="group past">
+        <p class="soft small">${t("price.past_help", { amount: format.money(amountIn(this.prices, from)), month: format.month(from) })}</p>
+        <div class="fields">
+          <label class="field">${t("price.before")}
+            <input class="input input--amount" inputmode="decimal" autocomplete="off" placeholder=${format.decimal(0)} .value=${live(past.before)}
+              @input=${(e: Event) => (this.past = { ...past, before: (e.target as HTMLInputElement).value })}
+              @keydown=${(e: KeyboardEvent) => e.key === "Enter" && (e.preventDefault(), this.enterPast())} />
+          </label>
+          <label class="field">${t("price.changed_in")}
+            <select class="input" @change=${(e: Event) => (this.past = { ...past, from: (e.target as HTMLSelectElement).value })}>
+              ${pastMonths.map((key) => html`<option value=${key} .selected=${key === from}>${format.month(key)}</option>`)}
+            </select>
+          </label>
+        </div>
+        <div class="btn-row"><button type="button" class="btn" ?disabled=${!parseAmount(past.before)} @click=${this.enterPast}>${t("price.take_over")}</button></div>
+      </div>
+    </details>`;
+  }
+
   private get categories() {
     return [...this.store.data!.expense_categories].sort((a, b) => a.name.localeCompare(b.name));
   }
@@ -175,6 +217,8 @@ export class ContractForm extends ViewElement {
   private submit = async (e: Event): Promise<void> => {
     e.preventDefault();
     if (!this.periodOk) return;
+    // Typed but not taken over yet: meant to be saved as well
+    this.enterPast();
     // One-off payments and the loan have forms of their own: left out means unchanged
     const { interval_months, due_date, specials: _, loan: __, ...common } = this.draft as Draft & { specials?: unknown; loan?: unknown };
     const item = { ...common, description: common.description.trim(), ...this.newPrices };
@@ -249,7 +293,7 @@ export class ContractForm extends ViewElement {
               </label>`
           : nothing}
       </div>
-      ${this.priceChoice()}${this.history()}
+      ${this.priceChoice()}${this.history()}${this.pastChange()}
       ${periodic && parseAmount(draft.amount)
         ? html`<p class="soft">${t("contract.provision", { amount: this.format.money(parseAmount(draft.amount) / draft.interval_months) })}</p>`
         : nothing}

@@ -1,4 +1,5 @@
 import type { AmountChange } from "../shared/types.ts";
+import { shiftMonth } from "./dates.ts";
 
 /** A contract's amounts over time */
 export interface Prices {
@@ -35,5 +36,9 @@ export const correctIn = (r: Prices, key: string, amount: number): Prices => {
       : { amount: r.amount, changes: r.changes.map((c) => (c.from.slice(0, 7) === since ? { ...c, amount } : c)) }
   );
 };
+
+/** Enters a change after the fact: `before` applied until the month, from then on what is stored for it */
+export const addPast = (r: Prices, key: string, before: number): Prices =>
+  changeFrom(correctIn(r, shiftMonth(key, -1), before), key, amountIn(r, key));
 
 export const withoutChange = (r: Prices, from: string): Prices => tidy({ amount: r.amount, changes: r.changes.filter((c) => c.from !== from) });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { calculate, upcomingPayments } from "../src/lib/calculations.ts";
-import { amountIn, changeFrom, correctIn, withoutChange, type Prices } from "../src/lib/prices.ts";
+import { addPast, amountIn, changeFrom, correctIn, withoutChange, type Prices } from "../src/lib/prices.ts";
 import { byCategory, yearTrend } from "../src/lib/stats.ts";
 import type { Budget } from "../src/shared/types.ts";
 
@@ -54,4 +54,19 @@ it("uses the month's amount everywhere", () => {
   assert.deepEqual([yearTrend(data, 2026, none)[1].monthly, yearTrend(data, 2026, none)[2].periodic], [80, 240]);
   assert.equal(byCategory(data, "2026-02", none)[0].total, 90);
   assert.equal(upcomingPayments(data, new Date(2026, 1, 27))[0].amount, 240);
+});
+
+it("enters a missed change after the fact", () => {
+  // Stored is what applies today
+  const today: Prices = { amount: 98, changes: [] };
+  const once = addPast(today, "2026-06", 83);
+  assert.deepEqual(over(once), [83, 83, 83, 98, 98]);
+  // An even earlier one, and the month of an existing change corrects what was before it
+  const twice = addPast(once, "2026-03", 77);
+  assert.deepEqual(over(twice), [77, 77, 83, 98, 98]);
+  assert.deepEqual(over(addPast(twice, "2026-06", 85)), [77, 77, 85, 98, 98]);
+  // Entered the other way round
+  assert.deepEqual(addPast(addPast(today, "2026-03", 77), "2026-06", 83).changes.length, 2);
+  // The same amount is no change
+  assert.deepEqual(addPast(today, "2026-06", 98), today);
 });
