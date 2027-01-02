@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { csvRows, toCsv } from "../src/lib/csv.ts";
-import { axisTicks, byCategory, byPlace, spent, yearTrend, type StatsFilter } from "../src/lib/stats.ts";
+import { axisTicks, byCategory, byPlace, elapsed, spent, yearTrend, type StatsFilter } from "../src/lib/stats.ts";
 import type { Budget, MonthlyExpense, VariableExpense } from "../src/shared/types.ts";
 
 const contract = (o: Partial<MonthlyExpense>): MonthlyExpense => ({
@@ -42,6 +42,8 @@ it("shows the year in the household's mode", () => {
   assert.deepEqual([year[2].periodic, year[3].periodic], [120, 0]);
   assert.deepEqual([year[9].income, year[9].savings, spent(year[9])], [1000.5, 50, 180]);
   assert.equal(yearTrend(data, 2026, { ...all, person: "a" })[9].income, null);
+  // Sums for the year stop at the running month
+  assert.deepEqual(["2026-02", "2027-01", "2025-12"].map((now) => elapsed(year, now).length), [2, 12, 12]);
 });
 
 it("folds small places together without losing money", () => {

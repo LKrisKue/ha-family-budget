@@ -117,6 +117,15 @@ export const yearTrend = (data: Budget, year: number, filter: StatsFilter): Year
   });
 };
 
+/**
+ * The months a sum for the year may cover: those up to now. Contracts already count until December, income does not,
+ * so the rest of the year would only pretend a loss. A year still to come is a preview as a whole.
+ */
+export const elapsed = (months: YearMonth[], now: string): YearMonth[] => {
+  const past = months.filter((m) => m.key <= now);
+  return past.length ? past : months;
+};
+
 export const spent = (m: YearMonth): number => SERIES.reduce((a, s) => a + m[s], 0);
 
 /** Round steps for a value axis from 0 to at least max */

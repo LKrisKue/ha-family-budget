@@ -1,7 +1,8 @@
 import { LitElement, css, html, nothing, svg } from "lit";
 import { property, state } from "lit/decorators.js";
 import type { Format } from "../lib/format.ts";
-import { SERIES, axisTicks, spent, type Series, type YearMonth } from "../lib/stats.ts";
+import { monthOf } from "../lib/dates.ts";
+import { SERIES, axisTicks, elapsed, spent, type Series, type YearMonth } from "../lib/stats.ts";
 import type { Translate } from "../shared/i18n.ts";
 import { base } from "../styles/base.ts";
 
@@ -46,6 +47,7 @@ export class YearChart extends LitElement {
       .periodic { fill: var(--series-2); background: var(--series-2); }
       .variable { fill: var(--series-3); background: var(--series-3); }
       .savings { fill: var(--series-4); background: var(--series-4); }
+      .ahead { opacity: 0.35; }
       .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
       .dot { fill: var(--ink); stroke: var(--surface); stroke-width: 2; }
       table { width: 100%; margin-top: var(--sp-3); border-collapse: collapse; }
@@ -97,6 +99,7 @@ export class YearChart extends LitElement {
     const slot = (width - LEFT) / 12;
     const bar = Math.min(24, slot * 0.62);
     const center = (i: number) => LEFT + slot * (i + 0.5);
+    const now = monthOf(new Date());
     const present = SERIES.filter((s) => months.some((m) => m[s]));
 
     const columns = months.map((m, i) => {
@@ -108,10 +111,11 @@ export class YearChart extends LitElement {
         below += m[s];
         // The gap towards the next part is taken off its own height
         const height = Math.max(1, from - y(below) - (n < parts.length - 1 ? GAP : 0));
-        return svg`<path class=${s} d=${column(center(i) - bar / 2, from - height, bar, height, n === parts.length - 1)}></path>`;
+        return svg`<path class=${m.key > now ? `${s} ahead` : s} d=${column(center(i) - bar / 2, from - height, bar, height, n === parts.length - 1)}></path>`;
       });
     });
-    const points = months.map((m, i) => `${center(i)},${y(m.income ?? 0)}`).join(" ");
+    // Months without income are not entered yet; a line down to zero would say there was none
+    const points = months.flatMap((m, i) => (m.income ? [`${center(i)},${y(m.income)}`] : [])).join(" ");
 
     return html`
       <svg viewBox="0 0 ${width} ${HEIGHT}" height=${HEIGHT} tabindex="0" role="img" aria-label=${t("stats.year_label")}
@@ -123,7 +127,7 @@ export class YearChart extends LitElement {
         ${columns}
         ${income
           ? svg`<polyline class="line" points=${points}></polyline>
-              <circle class="dot" cx=${center(shown)} cy=${y(months[shown].income ?? 0)} r="5"></circle>`
+              ${months[shown].income ? svg`<circle class="dot" cx=${center(shown)} cy=${y(months[shown].income!)} r="5"></circle>` : nothing}`
           : nothing}
         ${months.map((m, i) => svg`<text class=${i === shown ? "on" : ""} x=${center(i)} y=${HEIGHT - 6} text-anchor="middle">${slot < 34 ? format.shortMonth(m.key).slice(0, 1) : format.shortMonth(m.key)}</text>`)}
       </svg>
@@ -134,19 +138,25 @@ export class YearChart extends LitElement {
   /** Legend with the values of the shown month and of the whole year */
   private legend(present: Series[], income: boolean, month: YearMonth) {
     const { t, format, months } = this;
-    const total = (value: (m: YearMonth) => number) => months.reduce((a, m) => a + value(m), 0);
-    const row = (label: unknown, value: (m: YearMonth) => number, cls = "") => {
-      const cell = (n: number) => html`<td class="num ${n < -0.005 ? "minus" : ""}">${format.money(n)}</td>`;
-      return html`<tr class=${cls}><th scope="row">${label}</th>${cell(value(month))}${cell(total(value))}</tr>`;
+    const counted = elapsed(months, monthOf(new Date()));
+    const last = counted.at(-1)!.key;
+    // In January both columns would say the same
+    const sums = counted.length > 1 || last !== month.key;
+    const gaps = counted.filter((m) => !m.income).length;
+    const row = (label: unknown, value: (m: YearMonth) => number | null, cls = "", known = true) => {
+      const cell = (n: number | null) => html`<td class="num ${n !== null && n < -0.005 ? "minus" : ""}">${n === null ? "–" : format.money(n)}</td>`;
+      return html`<tr class=${cls}><th scope="row">${label}</th>${cell(value(month))}${sums ? cell(known ? counted.reduce((a, m) => a + (value(m) ?? 0), 0) : null) : nothing}</tr>`;
     };
     return html`<table>
-      <thead><tr><th></th><th scope="col">${format.shortMonth(month.key)}</th><th scope="col">${month.key.slice(0, 4)}</th></tr></thead>
+      <thead><tr><th></th><th scope="col">${format.shortMonth(month.key)}</th>${sums ? html`<th scope="col">${counted.length === months.length ? month.key.slice(0, 4) : t("stats.until", { month: format.shortMonth(last) })}</th>` : nothing}</tr></thead>
       <tbody>
         ${income ? row(html`<i class="key key--line"></i>${t("table.income")}`, (m) => m.income ?? 0) : nothing}
         ${present.map((s) => row(html`<i class="key ${s}"></i>${t(`stats.${s}`)}`, (m) => m[s]))}
         ${row(t("table.expenses"), spent, "sum")}
-        ${income ? row(t("table.budget"), (m) => (m.income ?? 0) - spent(m), "sum") : nothing}
+        ${income ? row(t("table.budget"), (m) => (m.income ? m.income - spent(m) : null), "sum", !gaps) : nothing}
       </tbody>
-    </table>`;
+    </table>
+    ${income && gaps && sums ? html`<p class="soft small">${t("stats.gaps")}</p>` : nothing}
+    ${counted.length < months.length ? html`<p class="soft small">${t("stats.ahead")}</p>` : nothing}`;
   }
 }

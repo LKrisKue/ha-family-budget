@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { chainOf, paymentSums } from "../src/lib/payment.ts";
+import { accountsIn, chainOf } from "../src/lib/payment.ts";
 import type { Budget, PaymentMethod } from "../src/shared/types.ts";
 
 const method = (id: string, via: string | null = null): PaymentMethod => ({ id, name: id, via, person_id: null });
@@ -15,7 +15,7 @@ it("follows a method to where the money comes from", () => {
   assert.deepEqual(chainOf([method("x", "y"), method("y", "x")], "x"), ["x", "y"]);
 });
 
-it("sums up what runs over each method", () => {
+it("lists every expense once, with the account it is paid from", () => {
   const data = {
     household: { name: "", mode: "accrual", variable_enabled: true },
     variable_expenses: [
@@ -31,14 +31,13 @@ it("sums up what runs over each method", () => {
     ],
     periodic_expenses: [{ ...contract, id: "insurance", amount: 120, payment_method_id: "card", interval_months: 12, due_date: "2026-04-01" }],
   } as unknown as Budget;
-  const of = (key: string) => Object.fromEntries(paymentSums(data, key).map((s) => [s.method?.id ?? "-", [s.charged, s.average, s.contracts.length]]));
-  assert.deepEqual(of("2026-03"), { account: [1020, 1025, 3], card: [20, 25, 2], paypal: [20, 15, 1], "-": [20, 20, 1] });
-  // The yearly contract is charged in full when it is due
-  assert.deepEqual(of("2026-04").card, [135, 25, 2]);
-  // Single purchases count in their month, not in the average
-  assert.deepEqual([of("2026-02").card, of("2026-02").account, of("2026-02")["-"]], [[95, 55, 3], [1095, 1055, 4], [28, 20, 1]]);
-  const off = { ...data, household: { ...data.household, variable_enabled: false } };
-  assert.equal(paymentSums(off, "2026-02").find((s) => s.method?.id === "card")!.charged, 45);
-  // Most important first, the unassigned last
-  assert.deepEqual(paymentSums(data, "2026-03").map((s) => s.method?.id ?? "-"), ["account", "card", "paypal", "-"]);
+  const of = (key: string) => {
+    const r = accountsIn(data, key);
+    return [r.assigned, r.unassigned, ...r.accounts.map((a) => [a.method.id, a.total, ...a.groups.map((g) => [g.method?.id ?? "direct", g.total, g.items.map((i) => i.entry.id + (i.through ? ` ${i.through.id}` : "")).join()])])];
+  };
+  assert.deepEqual(of("2026-03"), [1020, 20, ["account", 1020, ["direct", 1000, "rent"], ["card", 20, "film paypal"]]]);
+  // The yearly contract in full when it is due, purchases in their month
+  assert.deepEqual(of("2026-04")[2], ["account", 1135, ["direct", 1000, "rent"], ["card", 135, "insurance,film paypal"]]);
+  assert.deepEqual(of("2026-02"), [1095, 28, ["account", 1095, ["direct", 1000, "rent"], ["card", 95, "v1,gym,film paypal"]]]);
+  assert.equal(accountsIn({ ...data, household: { ...data.household, variable_enabled: false } }, "2026-02").assigned, 1045);
 });

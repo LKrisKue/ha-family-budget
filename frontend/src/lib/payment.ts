@@ -28,40 +28,63 @@ export const chargedIn = (r: Contract, key: string): number =>
 /** Its usual share of a month */
 export const averageIn = (r: Contract, key: string): number => (applies(r, key) ? costIn(r, key) / (isPeriodic(r) ? r.interval_months : 1) : 0);
 
-export interface PaymentSum {
-  /** null: contracts without a method */
-  method: PaymentMethod | null;
-  /** Contracts and single purchases together */
-  charged: number;
-  /** Of the contracts */
-  average: number;
-  /** Running in the month or paid in it */
-  contracts: Contract[];
-  /** Single purchases of the month */
-  bookings: VariableExpense[];
-}
-
-const total = (rows: VariableExpense[]): number => rows.reduce((a, r) => a + r.amount, 0);
+export type Expense = Contract | VariableExpense;
 
 export const bookingsIn = (data: Budget, key: string): VariableExpense[] =>
   data.household.variable_enabled ? data.variable_expenses.filter((r) => r.date.startsWith(key)) : [];
 
-/** One entry per method. Methods that others are charged to contain those, so the sums overlap on purpose. */
-export function paymentSums(data: Budget, key: string): PaymentSum[] {
+export interface AccountItem {
+  entry: Expense;
+  amount: number;
+  /** Set when it took a further method to get here, e.g. PayPal on a credit card */
+  through: PaymentMethod | null;
+}
+
+/** What is paid straight from an account (method null), or over one card or service charged to it */
+export interface AccountGroup {
+  method: PaymentMethod | null;
+  total: number;
+  items: AccountItem[];
+}
+
+/** Where the money finally comes from */
+export interface Account {
+  method: PaymentMethod;
+  total: number;
+  groups: AccountGroup[];
+}
+
+/** What was spent in a month by account. Every expense is in exactly one group, so the sums add up. */
+export function accountsIn(data: Budget, key: string): { accounts: Account[]; assigned: number; unassigned: number } {
   const methods = data.payment_methods;
-  const running = contractsOf(data).filter((r) => applies(r, key) || specialsIn(r, key));
-  const sum = (method: PaymentMethod | null, contracts: Contract[], bookings: VariableExpense[]): PaymentSum => ({
-    method,
-    charged: contracts.reduce((a, r) => a + chargedIn(r, key), 0) + total(bookings),
-    average: contracts.reduce((a, r) => a + averageIn(r, key), 0),
-    contracts,
-    bookings,
-  });
-  const bought = bookingsIn(data, key);
-  const unassigned = (r: Contract | VariableExpense) => !chainOf(methods, r.payment_method_id).length;
-  const open = sum(null, running.filter(unassigned), bought.filter(unassigned));
-  return [
-    ...methods.map((m) => sum(m, running.filter((r) => paidWith(methods, r, m.id)), bought.filter((r) => paidWith(methods, r, m.id)))).sort((a, b) => b.charged - a.charged || a.method!.name.localeCompare(b.method!.name)),
-    ...(open.contracts.length || open.bookings.length ? [open] : []),
+  const spent: [Expense, number][] = [
+    ...contractsOf(data).map((r): [Expense, number] => [r, chargedIn(r, key)]),
+    ...bookingsIn(data, key).map((r): [Expense, number] => [r, r.amount]),
   ];
+  const accounts = new Map<string, Account>();
+  let unassigned = 0;
+  for (const [entry, amount] of spent) {
+    if (Math.abs(amount) < 0.005) continue;
+    const chain = chainOf(methods, entry.payment_method_id).map((id) => methods.find((m) => m.id === id)!);
+    if (!chain.length) {
+      unassigned += amount;
+      continue;
+    }
+    const root = chain.at(-1)!;
+    const method = chain.at(-2) ?? null;
+    const account = accounts.get(root.id) ?? { method: root, total: 0, groups: [] };
+    accounts.set(root.id, account);
+    let group = account.groups.find((g) => g.method === method);
+    if (!group) account.groups.push((group = { method, total: 0, items: [] }));
+    account.total += amount;
+    group.total += amount;
+    group.items.push({ entry, amount, through: chain.length > 2 ? chain[0] : null });
+  }
+  const list = [...accounts.values()].sort((a, b) => b.total - a.total);
+  for (const account of list) {
+    // Straight from the account first, then by size
+    account.groups.sort((a, b) => Number(!!a.method) - Number(!!b.method) || b.total - a.total);
+    for (const group of account.groups) group.items.sort((a, b) => b.amount - a.amount);
+  }
+  return { accounts: list, assigned: list.reduce((a, x) => a + x.total, 0), unassigned };
 }

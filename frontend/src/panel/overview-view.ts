@@ -2,6 +2,7 @@ import { css, html, nothing } from "lit";
 import { addUp, calculate, sum, transfers, upcomingDeadlines, upcomingPayments, type MonthResult, type PerPerson, type Transfer } from "../lib/calculations.ts";
 import { daysUntil, monthOf, toDate } from "../lib/dates.ts";
 import { daysLeftIn, limitsIn } from "../lib/limits.ts";
+import { personColor } from "../lib/persons.ts";
 import type { TextKey } from "../shared/i18n.ts";
 import { icon, mdiArrowRight, mdiCalendarClock, mdiCheckCircle, mdiContentCut } from "../shared/icons.ts";
 import type { Budget, Part } from "../shared/types.ts";
@@ -20,7 +21,7 @@ export class OverviewView extends ViewElement {
     css`
       :host { display: block; container-type: inline-size; }
       .grid { display: grid; gap: var(--sp-4); align-items: start; }
-      @container (min-width: 820px) { .grid { grid-template-columns: minmax(300px, 2fr) 3fr; } }
+      @container (min-width: 820px) { .grid { grid-template-columns: 1fr 1fr; } }
 
       .transfer__amount { font-size: 2.25rem; font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; }
       .even { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-large); font-weight: 600; }
@@ -35,6 +36,7 @@ export class OverviewView extends ViewElement {
       .coming > svg { flex: none; width: 24px; height: 24px; color: var(--accent); }
       .coming > div { flex: 1; min-width: 0; }
 
+      .all summary { font-size: var(--fs-large); font-weight: 600; cursor: pointer; }
       .table-wrap { overflow-x: auto; }
       table { width: 100%; border-collapse: collapse; }
       th, td { padding: var(--sp-2) 0 var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--border); text-align: right; }
@@ -56,9 +58,29 @@ export class OverviewView extends ViewElement {
     const result = calculate(data, this.month);
     const today = new Date();
     return html`<div class="grid">
-        <div class="stack">${this.settlement(data, result)}${this.limits(data, today)}${this.specials(data)}${this.comingUp(data, today)}</div>
-        ${this.table(data, result)}
+        <div class="stack">${this.available(data, result, today)}${this.settlement(data, result)}</div>
+        <div class="stack">${this.limits(data, today)}${this.specials(data)}${this.comingUp(data, today)}${this.table(data, result)}</div>
       </div>`;
+  }
+
+  /** The answer most people open the app for: what is left of the month */
+  private available(data: Budget, r: MonthResult, today: Date) {
+    const { t, format, month } = this;
+    const name = format.month(month);
+    if (!r.totalIncome) return html`<section class="card"><h2>${t("left.title", { month: name })}</h2><p class="soft">${t("left.no_income")}</p></section>`;
+    const left = sum(r.budget);
+    const parts: [TextKey, number][] = [
+      ["table.income", r.totalIncome],
+      ["left.fixed", -(sum(r.ownFixed) + sum(r.ownPeriodic) + r.baseLoad.total)],
+      ["left.variable", -(sum(r.ownVariable) + r.consumption.total)],
+      ["table.savings", -sum(r.savings)],
+    ];
+    return html`<section class="card">
+      <h2>${t(month < monthOf(today) ? "left.past" : "left.title", { month: name })}</h2>
+      <p class="transfer__amount num ${left < -0.005 ? "minus" : ""}">${format.money(left)}</p>
+      <div>${data.people.map((p) => html`<p class="line"><span class="person" style="--person:${personColor(p.color)}">${p.name}</span><span class="num ${r.budget[p.id] < -0.005 ? "minus" : ""}">${format.money(r.budget[p.id])}</span></p>`)}</div>
+      <div class="part soft small">${parts.filter(([, n]) => Math.abs(n) > 0.005).map(([key, n]) => html`<p class="line"><span>${t(key)}</span><span class="num">${format.money(n)}</span></p>`)}</div>
+    </section>`;
   }
 
   private settlement(data: Budget, r: MonthResult) {
@@ -199,8 +221,8 @@ export class OverviewView extends ViewElement {
       <th scope="row">${t(key)}</th>
       ${people.map((p) => cell(values[p.id], strong))}${cell(sum(values), strong)}
     </tr>`;
-    return html`<section class="card">
-      <h2>${t("table.title")}</h2>
+    return html`<details class="card all">
+      <summary>${t("table.title")}</summary>
       <div class="table-wrap">
         <table>
           <thead><tr><th scope="col">${t("table.position")}</th>
@@ -215,6 +237,6 @@ export class OverviewView extends ViewElement {
           </tbody>
         </table>
       </div>
-    </section>`;
+    </details>`;
   }
 }
