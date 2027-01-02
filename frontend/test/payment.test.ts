@@ -39,5 +39,7 @@ it("lists every expense once, with the account it is paid from", () => {
   // The yearly contract in full when it is due, purchases in their month
   assert.deepEqual(of("2026-04")[2], ["account", 1135, ["direct", 1000, "rent"], ["card", 135, "insurance,film paypal"]]);
   assert.deepEqual(of("2026-02"), [1095, 28, ["account", 1095, ["direct", 1000, "rent"], ["card", 95, "v1,gym,film paypal"]]]);
+  // Only one kind; together they are everything
+  assert.deepEqual([accountsIn(data, "2026-02", "fixed"), accountsIn(data, "2026-02", "variable")].map((r) => [r.assigned, r.unassigned]), [[1045, 20], [50, 8]]);
   assert.equal(accountsIn({ ...data, household: { ...data.household, variable_enabled: false } }, "2026-02").assigned, 1045);
 });

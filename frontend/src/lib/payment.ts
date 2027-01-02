@@ -54,12 +54,14 @@ export interface Account {
   groups: AccountGroup[];
 }
 
-/** What was spent in a month by account. Every expense is in exactly one group, so the sums add up. */
-export function accountsIn(data: Budget, key: string): { accounts: Account[]; assigned: number; unassigned: number } {
+export type ExpenseKind = "fixed" | "variable";
+
+/** What was spent in a month by account, on request only contracts or only purchases. Every expense is in exactly one group, so the sums add up. */
+export function accountsIn(data: Budget, key: string, only?: ExpenseKind): { accounts: Account[]; assigned: number; unassigned: number } {
   const methods = data.payment_methods;
   const spent: [Expense, number][] = [
-    ...contractsOf(data).map((r): [Expense, number] => [r, chargedIn(r, key)]),
-    ...bookingsIn(data, key).map((r): [Expense, number] => [r, r.amount]),
+    ...(only === "variable" ? [] : contractsOf(data)).map((r): [Expense, number] => [r, chargedIn(r, key)]),
+    ...(only === "fixed" ? [] : bookingsIn(data, key)).map((r): [Expense, number] => [r, r.amount]),
   ];
   const accounts = new Map<string, Account>();
   let unassigned = 0;

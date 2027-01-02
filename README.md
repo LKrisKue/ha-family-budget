@@ -112,7 +112,7 @@ Konten, Karten und Dienste stehen in den **Einstellungen**, auf Wunsch mit „Wi
 Girokonto) und Inhaber. Alle Ausgaben haben dazu ein freiwilliges Feld „Bezahlt über“.
 
 - **Ausgaben → Konten** zeigt, was im Monat wovon abging: je Konto direkt Bezahltes und was über Karten oder Dienste lief,
-  aufklappbar bis zur einzelnen Buchung. Jede Ausgabe steht genau einmal da, die Summen gehen also auf. Periodische
+  aufklappbar bis zur einzelnen Buchung, auf Wunsch nur fixe oder nur variable Ausgaben. Jede Ausgabe steht genau einmal da, die Summen gehen also auf. Periodische
   Ausgaben zählen im Monat der Fälligkeit voll.
 - „Zuordnen“ setzt den Zahlungsweg für viele Verträge oder Buchungen des Monats auf einmal, auf Wunsch nur für eine Person.
   Filter und CSV-Datei kennen ihn auch.
